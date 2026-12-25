@@ -375,6 +375,33 @@ void Renderer::setShouldInit() {
     shouldInit.store(true, std::memory_order_release);
 }
 
+bool Renderer::isDeviceLost(IDXGISwapChain* chain) {
+    if (!chain) return true;
+    ComPtr<ID3D12Device> d12;
+    if (SUCCEEDED(chain->GetDevice(IID_PPV_ARGS(&d12))) && d12) return FAILED(d12->GetDeviceRemovedReason());
+    ComPtr<ID3D11Device> d11;
+    if (SUCCEEDED(chain->GetDevice(IID_PPV_ARGS(&d11))) && d11) return FAILED(d11->GetDeviceRemovedReason());
+    return true;
+}
+
+// Minecraft recovers from a lost graphics device by building everything again, textures included. Everything the
+// engine holds has to be let go first, or the game cannot make its new swap chain.
+bool Renderer::runWantedReset() {
+    if (!resetWanted.exchange(false, std::memory_order_acq_rel)) return false;
+    ComPtr<ID3D12Device5> device;
+    if (!gameDevice12 || FAILED(gameDevice12.As(&device)) || !device) {
+        Logger::Warn("Texture reload skipped: the game is not on a DX12 device that can be reset");
+        return false;
+    }
+    Logger::Info("Texture reload: resetting the graphics device");
+    reinit();
+    gameSwapChain = nullptr;
+    commandQueue = nullptr;
+    lastFailedCommandQueue = nullptr;
+    device->RemoveDevice();
+    return true;
+}
+
 void Renderer::beginResize() {
     if (activeResizes.fetch_add(1, std::memory_order_acq_rel) == 0) {
         auto rendererLock = lock();

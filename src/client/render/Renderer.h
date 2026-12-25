@@ -17,6 +17,10 @@ public:
     void shutdownForEject();
     void setShouldReinit();
     void setShouldInit();
+    // Asks for a graphics reset, which makes Minecraft load every texture again. Runs on the next frame.
+    void requestReset() { resetWanted.store(true, std::memory_order_release); }
+    bool runWantedReset();
+    static bool isDeviceLost(IDXGISwapChain* chain);
     void beginResize();
     void endResize() noexcept;
     [[nodiscard]] bool isResizeInProgress() const noexcept {
@@ -48,6 +52,7 @@ private:
     std::atomic<std::uint32_t> activeResizes = 0;
     bool reqCommandQueue = false;
     bool dx12Removed = false;
+    std::atomic_bool resetWanted = false;
     bool hasCopiedBitmap = false;
 
     IDXGISwapChain* gameSwapChain = nullptr;

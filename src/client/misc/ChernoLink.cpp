@@ -324,6 +324,10 @@ void ChernoLink::handle(std::string const& line) {
         stateWanted = true;
         return;
     }
+    if (type == "reload") {
+        Latite::getRenderer().requestReset();
+        return;
+    }
     if (type == "cross") {
         hideCrosshair = msg.value("hide", false);
         hitHelper = std::clamp(msg.value("hit", 0), 0, 2);

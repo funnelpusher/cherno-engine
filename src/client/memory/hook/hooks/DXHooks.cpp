@@ -85,8 +85,8 @@ HRESULT __stdcall DXHooks::SwapChain_Present(IDXGISwapChain* chain, UINT SyncInt
         auto lock = renderer.lock();
         if (!renderer.isResizeInProgress()) {
             if (renderer.hasInitialized()) {
-                renderer.render();
-            } else {
+                if (!renderer.runWantedReset()) renderer.render();
+            } else if (!Renderer::isDeviceLost(chain)) {
                 renderer.init(chain);
             }
 
