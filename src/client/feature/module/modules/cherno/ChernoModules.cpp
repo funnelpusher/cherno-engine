@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "client/event/events/ChatMessageEvent.h"
 #include "client/event/events/KeyUpdateEvent.h"
 #include "client/event/events/PerspectiveEvent.h"
 #include "client/event/events/RenderLevelEvent.h"
@@ -76,6 +77,37 @@ namespace {
         const int left = p->getItemUseDuration();
         if (left <= 0) return 0.f;
         return std::clamp(static_cast<float>(item->getMaxUseDuration(stack) - left) / 20.f, 0.05f, 1.f);
+    }
+
+    // Changes the view angle for the next frame. fov 1.2 means 20% wider.
+    void scaleFov(RenderLevelEvent& ev, float fov) {
+        auto* level = ev.getLevelRenderer();
+        auto* lrp = level ? level->getLevelRendererPlayer() : nullptr;
+        if (!lrp) return;
+        float& fx = lrp->getFovX();
+        float& fy = lrp->getFovY();
+        if (!(fy > 0.05f) || !(fx > 0.05f)) return;
+        // These hold 1 / tan(fov / 2)
+        const float half = std::min(std::atan(1.f / fy) * fov, 1.35f);
+        const float ratio = (1.f / std::tan(half)) / fy;
+        fx *= ratio;
+        fy *= ratio;
+    }
+
+    std::vector<std::string> splitList(std::wstring const& text) {
+        std::vector<std::string> out;
+        std::stringstream list(util::WStrToStr(text));
+        for (std::string one; std::getline(list, one, ',');) {
+            const auto a = one.find_first_not_of(' ');
+            if (a != std::string::npos) out.push_back(one.substr(a, one.find_last_not_of(' ') - a + 1));
+        }
+        return out;
+    }
+
+    std::string lower(std::string s) {
+        for (auto& ch : s)
+            if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch + 32);
+        return s;
     }
 
     struct Food {
@@ -439,17 +471,7 @@ void JavaDynamicFOV::onRenderLevel(Event& evG) {
     current += (target - current) * (1.f - std::exp(-dt * 14.f)); // Java closes half the gap each tick
     if (std::abs(current - 1.f) < 0.001f) return;
 
-    auto* level = ev.getLevelRenderer();
-    auto* lrp = level ? level->getLevelRendererPlayer() : nullptr;
-    if (!lrp) return;
-    float& fx = lrp->getFovX();
-    float& fy = lrp->getFovY();
-    if (!(fy > 0.05f) || !(fx > 0.05f)) return;
-    // These hold 1 / tan(fov / 2)
-    const float half = std::min(std::atan(1.f / fy) * current, 1.5f);
-    const float ratio = (1.f / std::tan(half)) / fy;
-    fx *= ratio;
-    fy *= ratio;
+    scaleFov(ev, current);
 }
 
 ActionConfirmation::ActionConfirmation()
@@ -486,4 +508,106 @@ void ActionConfirmation::onPacket(Event& evG) {
     pendingAt = now;
     ev.setCancelled(true);
     Latite::getClientMessageQueue().push(std::string("Send " + cmd + " again to confirm."));
+}
+
+ChatTweaks::ChatTweaks()
+    : Module("ChatTweaks", L"Chat Tweaks", L"Cleans up chat: hides repeats and words you pick, and pings you by name.",
+             GAME) {
+    addSetting("hideRepeats", L"Hide repeated messages", L"", hideRepeats);
+    addSliderSetting("repeatSeconds", L"Repeat window (seconds)", L"", repeatSeconds, FloatValue(1.f), FloatValue(60.f),
+                     FloatValue(1.f), "hideRepeats"_istrue);
+    addSetting("hideWords", L"Hide messages with", L"Separate words with commas", hideWords);
+    addSetting("mentionSound", L"Sound when someone says your name", L"", mentionSound);
+    listen<ChatMessageEvent>((EventListenerFunc)&ChatTweaks::onMessage);
+}
+
+void ChatTweaks::onMessage(Event& evG) {
+    auto& ev = reinterpret_cast<ChatMessageEvent&>(evG);
+    const std::string msg = ev.getMessage();
+    const auto now = Clock::now();
+    auto* client = SDK::ClientInstance::get();
+    // The game expects a previous message to exist when one is hidden
+    const bool canHide = client && client->getGuiData() && !client->getGuiData()->messages.empty();
+    const auto low = lower(msg);
+
+    if (canHide) {
+        for (auto& word : splitList(std::get<TextValue>(hideWords).str)) {
+            if (low.find(lower(word)) != std::string::npos) {
+                ev.setCancelled(true);
+                return;
+            }
+        }
+    }
+
+    if (std::get<BoolValue>(hideRepeats)) {
+        const auto window = std::chrono::duration<float>(std::get<FloatValue>(repeatSeconds).value);
+        std::erase_if(seen, [&](auto const& s) {
+            return now - s.second > window;
+        });
+        const bool repeat = seen.contains(msg);
+        seen[msg] = now;
+        if (repeat && canHide) {
+            ev.setCancelled(true);
+            return;
+        }
+    }
+
+    if (std::get<BoolValue>(mentionSound)) {
+        if (auto* p = player()) {
+            const std::string name = lower(p->playerName);
+            const auto at = name.size() > 2 ? low.find(name) : std::string::npos;
+            // Skip your own messages, which start with your name
+            if (at != std::string::npos && at > 24) util::PlaySoundUI("random.orb", 0.6f);
+        }
+    }
+}
+
+BetterTooltips::BetterTooltips()
+    : TextModule("BetterTooltips", L"Better Tooltips", L"Shows details about the item you are holding.", HUD) {
+    addSetting("showDurability", L"Show durability", L"", showDurability);
+    addSetting("showId", L"Show item ID", L"", showId);
+    listen<TickEvent>((EventListenerFunc)&BetterTooltips::onTick);
+}
+
+void BetterTooltips::onTick(Event&) {
+    std::wstringstream out;
+    auto* stack = heldStack();
+    if (auto* item = itemOf(stack)) {
+        const auto name = stack->getHoverName();
+        const auto id = item->id.getString();
+        out << (name.empty() ? pretty(id) : util::StrToWStr(name));
+        if (stack->itemCount > 1) out << L" x" << static_cast<int>(stack->itemCount);
+        if (std::get<BoolValue>(showDurability)) {
+            if (const int max = item->getMaxDamage(); max > 0) {
+                const int left = max - stack->getDamageValue();
+                out << L"\nDurability " << left << L"/" << max << L" (" << left * 100 / max << L"%)";
+            }
+        }
+        if (std::get<BoolValue>(showId)) out << L"\n" << util::StrToWStr(id);
+    }
+    std::lock_guard guard(lock);
+    current = out.str();
+}
+
+std::wstringstream BetterTooltips::text(bool, bool inEditor) {
+    std::wstringstream out;
+    std::lock_guard guard(lock);
+    out << (current.empty() && inEditor ? L"Held item" : current);
+    return out;
+}
+
+BetterThirdPerson::BetterThirdPerson()
+    : Module("BetterThirdPerson", L"Better Third Person",
+             L"Widens or narrows your view only in third person, so the camera looks farther away or closer.", GAME) {
+    addSliderSetting("amount", L"View width %", L"", amount, FloatValue(60.f), FloatValue(160.f), FloatValue(5.f));
+    listen<PerspectiveEvent>((EventListenerFunc)&BetterThirdPerson::onPerspective, false, -10);
+    listen<RenderLevelEvent>((EventListenerFunc)&BetterThirdPerson::onRenderLevel);
+}
+
+void BetterThirdPerson::onPerspective(Event& evG) {
+    thirdPerson = reinterpret_cast<PerspectiveEvent&>(evG).getView() != 0;
+}
+
+void BetterThirdPerson::onRenderLevel(Event& evG) {
+    if (thirdPerson) scaleFov(reinterpret_cast<RenderLevelEvent&>(evG), std::get<FloatValue>(amount).value / 100.f);
 }

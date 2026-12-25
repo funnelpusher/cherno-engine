@@ -123,6 +123,9 @@ ModuleManager::ModuleManager() {
     this->items.push_back(std::make_shared<AutoPerspective>());
     this->items.push_back(std::make_shared<JavaDynamicFOV>());
     this->items.push_back(std::make_shared<ActionConfirmation>());
+    this->items.push_back(std::make_shared<ChatTweaks>());
+    this->items.push_back(std::make_shared<BetterTooltips>());
+    this->items.push_back(std::make_shared<BetterThirdPerson>());
 
     for (auto& mod : items) {
         mod->onInit();

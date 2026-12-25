@@ -150,3 +150,43 @@ private:
     std::string pending;
     std::chrono::steady_clock::time_point pendingAt {};
 };
+
+class ChatTweaks : public Module {
+public:
+    ChatTweaks();
+
+private:
+    void onMessage(Event& ev);
+    ValueType hideRepeats = BoolValue(true);
+    ValueType repeatSeconds = FloatValue(5.f);
+    ValueType hideWords = TextValue(L"");
+    ValueType mentionSound = BoolValue(true);
+    std::map<std::string, std::chrono::steady_clock::time_point> seen;
+};
+
+class BetterTooltips : public TextModule {
+public:
+    BetterTooltips();
+
+protected:
+    std::wstringstream text(bool isDefault, bool inEditor) override;
+
+private:
+    void onTick(Event& ev);
+    ValueType showDurability = BoolValue(true);
+    ValueType showId = BoolValue(true);
+    std::mutex lock;
+    std::wstring current;
+};
+
+class BetterThirdPerson : public Module {
+public:
+    BetterThirdPerson();
+    void onDisable() override { thirdPerson = false; }
+
+private:
+    void onPerspective(Event& ev);
+    void onRenderLevel(Event& ev);
+    ValueType amount = FloatValue(125.f);
+    std::atomic_bool thirdPerson = false;
+};
