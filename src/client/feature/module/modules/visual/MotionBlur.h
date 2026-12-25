@@ -3,8 +3,9 @@
 #include "client/event/events/RenderOverlayEvent.h"
 #include "client/event/events/RendererCleanupEvent.h"
 #include "../../Module.h"
-#include <vector>
+#include <chrono>
 
+// Keeps a trail of earlier frames that fades by time, so it looks the same at any frame rate.
 class MotionBlur : public Module {
 public:
     MotionBlur();
@@ -18,18 +19,11 @@ public:
     void onRendererInit(Event& genericEv);
 
 private:
-    void clearFrames();
+    void clear();
+    bool copyScreen(ID2D1DeviceContext* ctx);
 
-    // For "Pixel average" mode
-    std::vector<ID2D1Bitmap1*> m_frameHistory;
-
-    // For "Single frame" mode
-    ID2D1Bitmap1* m_previousFrameBitmap = nullptr;
-
-    bool m_lastModeWasPixelAverage = false;
-
-    ValueType usePixelAverage = BoolValue(true);
-    ValueType intensity = FloatValue(5.f);
-    ValueType opacity = FloatValue(5.f);
-    ValueType strength = FloatValue(1.f);
+    ID2D1Bitmap1* trail = nullptr;
+    bool filled = false;
+    std::chrono::steady_clock::time_point updated {};
+    ValueType amount = FloatValue(50.f);
 };

@@ -8,108 +8,89 @@
 MotionBlur::MotionBlur()
     : Module("MotionBlur", LocalizeString::get("client.module.motionBlur.name"),
              LocalizeString::get("client.module.motionBlur.desc"), GAME) {
-    addSetting("usePixelAverage", LocalizeString::get("client.module.motionBlur.usePixelAverage.name"),
-               LocalizeString::get("client.module.motionBlur.usePixelAverage.desc"), usePixelAverage);
-    addSliderSetting("intensity", LocalizeString::get("client.module.motionBlur.intensity.name"),
-                     LocalizeString::get("client.module.motionBlur.intensity.desc"), intensity, FloatValue(0.f),
-                     FloatValue(40.f), FloatValue(1.f), "usePixelAverage"_istrue);
-    addSliderSetting("strength", L"Extra strength", L"", strength, FloatValue(1.f), FloatValue(10.f), FloatValue(1.f));
-    addSliderSetting("opacity", LocalizeString::get("client.module.motionBlur.opacity.name"),
-                     LocalizeString::get("client.module.motionBlur.opacity.desc"), opacity, FloatValue(2.f),
-                     FloatValue(16.f), FloatValue(1.f));
+    addSliderSetting("amount", L"Amount %", L"Higher leaves a longer trail", amount, FloatValue(5.f), FloatValue(100.f),
+                     FloatValue(5.f));
 
-    listen<RendererCleanupEvent>(&MotionBlur::onCleanup);
+    listen<RendererCleanupEvent>(&MotionBlur::onCleanup, true);
     listen<RenderOverlayEvent>(&MotionBlur::onRenderOverlay, true, 100);
     listen<RendererInitEvent>(&MotionBlur::onRendererInit, true);
 }
 
-void MotionBlur::clearFrames() {
-    SafeRelease(&m_previousFrameBitmap);
-    for (auto& frame : m_frameHistory) {
-        SafeRelease(&frame);
-    }
-
-    m_frameHistory.clear();
+void MotionBlur::clear() {
+    SafeRelease(&trail);
+    filled = false;
 }
 
+// The render thread owns the bitmap, so turning the module on or off only drops what is in it
 void MotionBlur::onEnable() {
-    clearFrames();
+    filled = false;
 }
 
 void MotionBlur::onDisable() {
-    clearFrames();
+    filled = false;
 }
 
 void MotionBlur::onCleanup(Event&) {
-    clearFrames();
+    clear();
 }
 
 void MotionBlur::onRendererInit(Event&) {
-    clearFrames();
+    clear();
+}
+
+bool MotionBlur::copyScreen(ID2D1DeviceContext* ctx) {
+    auto* screen = Latite::getRenderer().getBitmap();
+    if (!screen) return false;
+    const auto size = screen->GetPixelSize();
+    if (trail) {
+        const auto old = trail->GetPixelSize();
+        if (old.width != size.width || old.height != size.height) clear();
+    }
+    // The blend drawn just now has to reach the screen before it is copied, or the trail never builds up
+    ctx->Flush();
+    // Ignoring alpha keeps the picture solid. Fall back to the screen's own format if the copy is not allowed.
+    for (const auto alpha : { D2D1_ALPHA_MODE_IGNORE, screen->GetPixelFormat().alphaMode }) {
+        if (!trail) {
+            const auto props = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE,
+                                                       D2D1::PixelFormat(screen->GetPixelFormat().format, alpha));
+            if (FAILED(ctx->CreateBitmap(size, nullptr, 0, props, &trail))) {
+                trail = nullptr;
+                continue;
+            }
+        }
+        if (SUCCEEDED(trail->CopyFromBitmap(nullptr, screen, nullptr))) return true;
+        clear();
+    }
+    return false;
 }
 
 void MotionBlur::onRenderOverlay(Event& genericEv) {
-    if (!this->isEnabled()) {
+    auto* client = SDK::ClientInstance::get();
+    if (!isEnabled() || !client || !client->minecraft || !client->minecraft->getLevel() || !client->getLocalPlayer() ||
+        !client->minecraftGame->isCursorGrabbed()) {
+        filled = false;
         return;
     }
-    if (SDK::ClientInstance* clientInstance = SDK::ClientInstance::get();
-        !clientInstance || !clientInstance->minecraft || !clientInstance->minecraft->getLevel() ||
-        !clientInstance->getLocalPlayer()) {
-        return;
+
+    auto* ctx = reinterpret_cast<RenderOverlayEvent&>(genericEv).getDeviceContext();
+    const auto now = std::chrono::steady_clock::now();
+    const float passed = std::chrono::duration<float, std::milli>(now - updated).count();
+    if (passed > 250.f) filled = false;
+
+    // How long the trail lasts: about 10 ms at the lowest setting and 160 ms at the highest
+    const float share = std::clamp(std::get<FloatValue>(amount).value / 100.f, 0.f, 1.f);
+    const float fade = 10.f + 150.f * share * share;
+    // At very high frame rates the trail is redrawn each frame but refreshed about 120 times a second. That keeps
+    // small color steps from rounding away and leaving ghosts.
+    const bool refresh = !filled || passed >= 8.f;
+    if (filled) {
+        const float keep = std::min(std::exp(-std::max(passed, 1.f) / fade), 0.95f);
+        const auto size = Latite::getRenderer().getScreenSize();
+        const auto area = D2D1::RectF(0.f, 0.f, size.width, size.height);
+        ctx->DrawBitmap(trail, &area, keep);
     }
-
-    bool currentModeIsPixelAverage = std::get<BoolValue>(usePixelAverage);
-    if (currentModeIsPixelAverage != m_lastModeWasPixelAverage) {
-        clearFrames();
-        m_lastModeWasPixelAverage = currentModeIsPixelAverage;
-    }
-
-    RenderOverlayEvent& ev = reinterpret_cast<RenderOverlayEvent&>(genericEv);
-
-    ID2D1DeviceContext* ctx = ev.getDeviceContext();
-    Renderer* renderer = &Latite::getRenderer();
-    D2D1_SIZE_F screenSize = renderer->getScreenSize();
-    D2D1_RECT_F rc = D2D1::RectF(0.f, 0.f, screenSize.width, screenSize.height);
-    float opacityValue = std::get<FloatValue>(opacity);
-
-    if (currentModeIsPixelAverage) {
-        if (!m_frameHistory.empty() && opacityValue > 0) {
-            float maxOpacity = opacityValue / 10.f;
-            if (maxOpacity > 1.f) maxOpacity = 1.f;
-
-            size_t frameCount = m_frameHistory.size();
-
-            for (size_t i = 0; i < frameCount; ++i) {
-                ID2D1Bitmap1* frame = m_frameHistory[i];
-                if (frame) {
-                    float ageFactor = frameCount > 1 ? static_cast<float>(i) / (frameCount - 1) : 1.f;
-                    float finalOpacity = maxOpacity * powf(ageFactor, 3.f - 0.28f * (std::get<FloatValue>(strength).value - 1.f));
-
-                    ctx->DrawBitmap(frame, &rc, finalOpacity);
-                }
-            }
-        }
-
-        ID2D1Bitmap1* currentFrame = renderer->copyCurrentBitmap();
-        if (currentFrame) {
-            m_frameHistory.push_back(currentFrame);
-        }
-
-        size_t intensityValue = static_cast<size_t>(std::get<FloatValue>(intensity).getInt());
-        while (m_frameHistory.size() > intensityValue) {
-            SafeRelease(&m_frameHistory.front());
-            m_frameHistory.erase(m_frameHistory.begin());
-        }
-    } else {
-        if (m_previousFrameBitmap) {
-            float blendOpacity = opacityValue / 17.f;
-            // Extra strength moves the blend closer to fully keeping the last frame, but never all the way
-            blendOpacity += (0.97f - blendOpacity) * (std::get<FloatValue>(strength).value - 1.f) / 9.f;
-            if (blendOpacity > 0.97f) blendOpacity = 0.97f;
-            ctx->DrawBitmap(m_previousFrameBitmap, &rc, blendOpacity);
-        }
-
-        SafeRelease(&m_previousFrameBitmap);
-        m_previousFrameBitmap = renderer->copyCurrentBitmap();
+    if (refresh) {
+        filled = copyScreen(ctx);
+        updated = now;
     }
 }
