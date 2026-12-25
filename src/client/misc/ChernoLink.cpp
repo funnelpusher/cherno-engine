@@ -9,6 +9,8 @@
 #include "client/screen/ScreenManager.h"
 #include "client/screen/screens/HUDEditor.h"
 #include "mc/common/network/Packet.h"
+#include "mc/common/world/level/HitResult.h"
+#include "mc/common/world/level/Level.h"
 
 using nlohmann::json;
 
@@ -202,6 +204,7 @@ void ChernoLink::run() {
             Sleep(15);
         }
         CloseHandle(pipe);
+        hideCrosshair = false;
     }
 }
 
@@ -321,6 +324,11 @@ void ChernoLink::handle(std::string const& line) {
         stateWanted = true;
         return;
     }
+    if (type == "cross") {
+        hideCrosshair = msg.value("hide", false);
+        hitHelper = std::clamp(msg.value("hit", 0), 0, 2);
+        return;
+    }
     if (type == "modes") {
         modes.clear();
         sentMode.clear();
@@ -359,6 +367,31 @@ void ChernoLink::handle(std::string const& line) {
     if (changed) saveAt = GetTickCount64() + 1500;
 }
 
+// True only when the crosshair is already on someone close enough to hit, with nothing in between.
+// It never points toward anyone, and it ignores invisible players.
+bool ChernoLink::aimingAtTarget() {
+    constexpr float reach = 3.f;
+    auto* client = SDK::ClientInstance::get();
+    auto* me = client->getLocalPlayer();
+    auto* level = client->minecraft ? client->minecraft->getLevel() : nullptr;
+    auto* hit = level && me ? level->getHitResult() : nullptr;
+    if (!hit) return false;
+
+    const Vec3 toHit = hit->hitPos - hit->start;
+    const float length = toHit.magnitude();
+    Vec3 aim = hit->hitType != SDK::HitType::AIR && length > 0.001f ? toHit : hit->end;
+    if (aim.magnitude() < 0.0001f) return false;
+    aim = aim.normalized();
+    const float range = hit->hitType == SDK::HitType::BLOCK && length > 0.001f ? std::min(reach, length) : reach;
+
+    for (auto* actor : level->getRuntimeActorList()) {
+        if (!actor || actor == me || !actor->aabbShape || actor->isInvisible()) continue;
+        if (!actor->isPlayer() && (hitHelper < 2 || actor->getHealth().value_or(0.f) <= 0.f)) continue;
+        if (actor->getBoundingBox().intersectsRay(hit->start, aim, range)) return true;
+    }
+    return false;
+}
+
 void ChernoLink::update() {
     std::vector<std::string> lines;
     {
@@ -376,9 +409,14 @@ void ChernoLink::update() {
     // 0 first person, 1 behind, 2 in front, plus 10 while a menu is open
     auto* client = SDK::ClientInstance::get();
     const bool inMenu = !client || !client->minecraftGame || !client->minecraftGame->isCursorGrabbed();
-    const int view = currentView + (inMenu ? 10 : 0);
+    const auto tickNow = GetTickCount64();
+    if (tickNow - lastAim >= 15) {
+        lastAim = tickNow;
+        aiming = hitHelper && !inMenu && aimingAtTarget();
+    }
+    const int view = currentView + (inMenu ? 10 : 0) + (aiming ? 20 : 0);
     if (view != sentView.exchange(view)) {
-        send(json { { "t", "view" }, { "v", view % 10 }, { "menu", inMenu } }.dump());
+        send(json { { "t", "view" }, { "v", view % 10 }, { "menu", inMenu }, { "hit", aiming } }.dump());
     }
 
     const auto now = GetTickCount64();

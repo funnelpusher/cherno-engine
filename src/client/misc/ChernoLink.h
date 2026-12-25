@@ -17,6 +17,8 @@ public:
     void openMenu(std::string const& moduleName = "");
     void setView(int view) { currentView = view; }
     void onChat(std::string const& message);
+    // The launcher draws its own crosshair and asked for Minecraft's to be hidden
+    [[nodiscard]] bool hidesCrosshair() const { return hideCrosshair; }
     void onBoard(std::string const& text);
     void onBoardTitle(void const* packet);
 
@@ -25,6 +27,7 @@ private:
     void handle(std::string const& line);
     void send(std::string line);
     std::string buildState();
+    bool aimingAtTarget();
 
     std::thread thread;
     std::atomic_bool running = false;
@@ -37,6 +40,10 @@ private:
     unsigned long long lastWin = 0;
     std::vector<std::pair<std::string, std::string>> modes; // plain name, name in the launcher
     std::string sentMode;
+    std::atomic_bool hideCrosshair = false;
+    int hitHelper = 0; // 0 off, 1 players, 2 players and mobs
+    unsigned long long lastAim = 0;
+    bool aiming = false;
     std::atomic_int currentView = 0;
     std::atomic_int sentView = -1;
 };
