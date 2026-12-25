@@ -57,6 +57,8 @@
 #include "modules/hud/WAILA.h"
 #include "modules/hud/DirectionHud.h"
 
+#include "modules/cherno/ChernoModules.h"
+
 #include "client/event/events/KeyUpdateEvent.h"
 
 ModuleManager::ModuleManager() {
@@ -110,6 +112,17 @@ ModuleManager::ModuleManager() {
     this->items.push_back(std::make_shared<FrameTimeDisplay>());
     this->items.push_back(std::make_shared<BlockGame>());
     this->items.push_back(std::make_shared<KillNotification>());
+    this->items.push_back(std::make_shared<ArrowCounter>());
+    this->items.push_back(std::make_shared<BetterHunger>());
+    this->items.push_back(std::make_shared<BedwarsResources>());
+    this->items.push_back(std::make_shared<InventoryHUD>());
+    this->items.push_back(std::make_shared<ItemTracker>());
+    this->items.push_back(std::make_shared<AudioSubtitles>());
+    this->items.push_back(std::make_shared<InventoryLock>());
+    this->items.push_back(std::make_shared<BowSensitivity>());
+    this->items.push_back(std::make_shared<AutoPerspective>());
+    this->items.push_back(std::make_shared<JavaDynamicFOV>());
+    this->items.push_back(std::make_shared<ActionConfirmation>());
 
     for (auto& mod : items) {
         mod->onInit();

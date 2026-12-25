@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "GeneralHooks.h"
+#include "client/feature/module/modules/cherno/ChernoModules.h"
 #include "client/Latite.h"
 #include "client/misc/ClientMessageQueue.h"
 #include "client/feature/command/CommandManager.h"
@@ -441,6 +442,7 @@ void GenericHooks::hkForwardSoundSubtitle(void* screenModel, std::string const& 
                                           unsigned int isOwnSound) {
     if (util::IsPlayingLatiteSound()) return;
 
+    AudioSubtitles::onSound(subtitle);
     ForwardSoundSubtitleHook->oFunc<decltype(&hkForwardSoundSubtitle)>()(screenModel, subtitle, direction, isOwnSound);
 }
 

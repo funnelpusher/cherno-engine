@@ -1,0 +1,152 @@
+#pragma once
+#include <atomic>
+#include <chrono>
+#include <deque>
+#include <map>
+#include <mutex>
+
+#include "../../HUDModule.h"
+#include "../../TextModule.h"
+
+// Modules written for Cherno. They only read the local player's own state and never automate play.
+
+class ArrowCounter : public TextModule {
+public:
+    ArrowCounter();
+
+protected:
+    std::wstringstream text(bool isDefault, bool inEditor) override;
+
+private:
+    ValueType onlyWithBow = BoolValue(false);
+};
+
+class BetterHunger : public TextModule {
+public:
+    BetterHunger();
+
+protected:
+    std::wstringstream text(bool isDefault, bool inEditor) override;
+
+private:
+    ValueType showSaturation = BoolValue(true);
+    ValueType showFood = BoolValue(true);
+};
+
+class BedwarsResources : public HUDModule {
+public:
+    BedwarsResources();
+    void render(DrawUtil& ctx, bool isDefault, bool inEditor) override;
+    [[nodiscard]] bool forceMinecraftRenderer() override { return true; }
+
+private:
+    ValueType iron = BoolValue(true), gold = BoolValue(true), diamond = BoolValue(true), emerald = BoolValue(true);
+    ValueType hideEmpty = BoolValue(false);
+    ValueType textColor = ColorValue(1.f, 1.f, 1.f, 1.f);
+};
+
+class InventoryHUD : public HUDModule {
+public:
+    InventoryHUD();
+    void render(DrawUtil& ctx, bool isDefault, bool inEditor) override;
+    [[nodiscard]] bool forceMinecraftRenderer() override { return true; }
+
+private:
+    ValueType background = BoolValue(true);
+    ValueType bgColor = ColorValue(0.f, 0.f, 0.f, 0.5f);
+};
+
+class ItemTracker : public TextModule {
+public:
+    ItemTracker();
+    void onEnable() override;
+
+protected:
+    std::wstringstream text(bool isDefault, bool inEditor) override;
+
+private:
+    struct Entry {
+        std::string id;
+        int amount;
+        std::chrono::steady_clock::time_point time;
+    };
+    void onTick(Event& ev);
+
+    ValueType seconds = FloatValue(4.f);
+    ValueType showLost = BoolValue(true);
+    std::mutex lock;
+    std::map<std::string, int> last;
+    std::deque<Entry> entries;
+    bool primed = false;
+};
+
+class AudioSubtitles : public TextModule {
+public:
+    AudioSubtitles();
+    static void onSound(std::string const& subtitle);
+
+protected:
+    std::wstringstream text(bool isDefault, bool inEditor) override;
+
+private:
+    ValueType seconds = FloatValue(3.f);
+};
+
+class InventoryLock : public Module {
+public:
+    InventoryLock();
+
+private:
+    void onKey(Event& ev);
+    ValueType dropKey = KeyValue('Q');
+    std::array<ValueType, 9> slots;
+};
+
+class BowSensitivity : public Module {
+public:
+    BowSensitivity();
+
+private:
+    void onSensitivity(Event& ev);
+    ValueType amount = FloatValue(60.f);
+};
+
+class AutoPerspective : public Module {
+public:
+    AutoPerspective();
+    void onDisable() override { active = false; }
+
+private:
+    void onTick(Event& ev);
+    void onPerspective(Event& ev);
+    ValueType gliding = BoolValue(true), swimming = BoolValue(false), riding = BoolValue(false),
+              sneaking = BoolValue(false);
+    EnumData view;
+    std::atomic_bool active = false;
+};
+
+class JavaDynamicFOV : public Module {
+public:
+    JavaDynamicFOV();
+
+private:
+    void onTick(Event& ev);
+    void onRenderLevel(Event& ev);
+    ValueType strength = FloatValue(100.f);
+    ValueType bowZoom = BoolValue(true);
+    std::atomic<float> target = 1.f;
+    float current = 1.f;
+    std::chrono::steady_clock::time_point lastFrame {};
+};
+
+class ActionConfirmation : public Module {
+public:
+    ActionConfirmation();
+
+private:
+    void onPacket(Event& ev);
+    ValueType commands = TextValue(L"/hub, /lobby, /leave, /l");
+    ValueType seconds = FloatValue(5.f);
+    std::string pending;
+    std::chrono::steady_clock::time_point pendingAt {};
+};
