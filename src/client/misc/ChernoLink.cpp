@@ -8,6 +8,7 @@
 #include "client/feature/module/ModuleManager.h"
 #include "client/screen/ScreenManager.h"
 #include "client/screen/screens/HUDEditor.h"
+#include "mc/common/network/Packet.h"
 
 using nlohmann::json;
 
@@ -214,28 +215,73 @@ void ChernoLink::openMenu(std::string const& moduleName) {
     send(json { { "t", "open" }, { "m", moduleName } }.dump(-1, ' ', false, json::error_handler_t::replace));
 }
 
+namespace {
+    // Lowercase letters and digits only, without color codes, so "§lEgg Wars" and "eggwars" match
+    std::string plainName(std::string const& text) {
+        std::string out;
+        for (std::size_t i = 0; i < text.size(); i++) {
+            const auto c = static_cast<unsigned char>(text[i]);
+            if (c == 0xC2 && i + 1 < text.size() && static_cast<unsigned char>(text[i + 1]) == 0xA7) {
+                i += 2;
+                continue;
+            }
+            if (c < 128 && std::isalnum(c)) out.push_back(static_cast<char>(std::tolower(c)));
+        }
+        return out;
+    }
+
+    // Copies a string out of a packet. Returns 0 instead of crashing if the packet is not laid out as expected.
+    std::size_t copyString(uint8_t const* at, char* out, std::size_t most) {
+        __try {
+            const auto size = *reinterpret_cast<std::size_t const*>(at + 16);
+            const auto room = *reinterpret_cast<std::size_t const*>(at + 24);
+            if (size == 0 || size > most || room < size || room < 15) return 0;
+            auto const* from = room > 15 ? *reinterpret_cast<char const* const*>(at) : reinterpret_cast<char const*>(at);
+            std::memcpy(out, from, size);
+            return size;
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            return 0;
+        }
+    }
+}
+
 // Tells the launcher about a win. Only the win itself is sent, never what people write in chat.
 void ChernoLink::onChat(std::string const& message) {
-    std::string plain;
-    for (std::size_t i = 0; i < message.size(); i++) {
-        // skip color codes: a two-byte section sign and the letter after it
-        if (static_cast<unsigned char>(message[i]) == 0xC2 && i + 1 < message.size() &&
-            static_cast<unsigned char>(message[i + 1]) == 0xA7) {
-            i += 2;
-            continue;
+    std::size_t from = 0;
+    while (from <= message.size()) {
+        auto end = message.find('\n', from);
+        if (end == std::string::npos) end = message.size();
+        // Nothing but symbols may come before it, so a player typing it after their name does not count.
+        if (plainName(message.substr(from, end - from)) == "congratulationsyouwonthegame") {
+            const auto now = GetTickCount64();
+            if (lastWin && now - lastWin < 15000) return;
+            lastWin = now;
+            send(R"({"t":"win"})");
+            return;
         }
-        plain.push_back(message[i]);
+        from = end + 1;
     }
-    const auto a = plain.find_first_not_of(" \n\r\t");
-    if (a == std::string::npos) return;
-    plain = plain.substr(a, plain.find_last_not_of(" \n\r\t") - a + 1);
+}
 
-    // The whole line has to match, so a player typing it does not count.
-    if (plain != "Congratulations, you won the game!") return;
-    const auto now = GetTickCount64();
-    if (lastWin && now - lastWin < 15000) return;
-    lastWin = now;
-    send(R"({"t":"win"})");
+// Looks for one of the player's game modes in the server's scoreboard or titles, and tells the launcher which it is.
+void ChernoLink::onBoard(std::string const& text) {
+    const auto plain = plainName(text);
+    std::string found;
+    for (auto& [key, name] : modes) {
+        if (plain.find(key) == std::string::npos) continue;
+        if (!found.empty() && found != name) return; // a list of games, such as in the lobby
+        found = name;
+    }
+    if (found.empty() || found == sentMode) return;
+    sentMode = found;
+    send(json { { "t", "mode" }, { "n", found } }.dump(-1, ' ', false, json::error_handler_t::replace));
+}
+
+void ChernoLink::onBoardTitle(void const* packet) {
+    char text[512];
+    const auto* fields = static_cast<uint8_t const*>(packet) + sizeof(SDK::Packet);
+    // slot name, objective name, then the title players see
+    if (const auto n = copyString(fields + 64, text, sizeof(text))) onBoard(std::string(text, n));
 }
 
 std::string ChernoLink::buildState() {
@@ -273,6 +319,18 @@ void ChernoLink::handle(std::string const& line) {
 
     if (type == "state") {
         stateWanted = true;
+        return;
+    }
+    if (type == "modes") {
+        modes.clear();
+        sentMode.clear();
+        if (msg.contains("names") && msg["names"].is_array())
+            for (auto& n : msg["names"]) {
+                if (!n.is_string() || modes.size() >= 30) continue;
+                const auto name = n.get<std::string>();
+                const auto key = plainName(name);
+                if (key.size() >= 4) modes.emplace_back(key, name);
+            }
         return;
     }
     if (type == "edit") {

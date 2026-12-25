@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "PacketHooks.h"
+#include "client/misc/ChernoLink.h"
 #include "client/script/PluginManager.h"
 #include <mc/common/network/MinecraftPackets.h>
 #include <limits>
@@ -70,6 +71,7 @@ void PacketHooks::PacketHandlerDispatcherInstance_handle(void* instance, void* n
             if (Latite::getPluginManager().dispatchEvent(sEv)) return;
         } else if (packetId == SDK::PacketID::SET_TITLE) {
             auto pkt = std::static_pointer_cast<SDK::SetTitlePacket>(packet);
+            ChernoLink::get().onBoard(pkt->text);
             auto v1 = PluginManager::Event::Value(L"type");
 
             switch (pkt->type) {
@@ -155,6 +157,7 @@ void PacketHooks::PacketHandlerDispatcherInstance_handle(void* instance, void* n
             PluginManager::Event::Value val { L"message" };
             std::string* message = pkt->getMessage();
             val.val = util::StrToWStr(message ? *message : "");
+            if (message && pkt->type != SDK::TextPacketType::CHAT) ChernoLink::get().onChat(*message);
 
             PluginManager::Event::Value val2 { L"sender" };
             std::string* sender = pkt->getAuthor();
@@ -183,11 +186,15 @@ void PacketHooks::PacketHandlerDispatcherInstance_handle(void* instance, void* n
             Latite::get().getNameTagCache().clearActorNameTags();
             PluginManager::Event sEv { L"change-dimension", {}, false };
             Latite::getPluginManager().dispatchEvent(sEv);
+        } else if (packetId == SDK::PacketID::SET_DISPLAY_OBJECTIVE) {
+            ChernoLink::get().onBoardTitle(packet.get());
         } else if (packetId == SDK::PacketID::SET_SCORE) {
             std::shared_ptr<SDK::SetScorePacket> pkt = std::static_pointer_cast<SDK::SetScorePacket>(packet);
 
             PluginManager::Event::Value data { L"data" };
-            data.val = pkt->serialize();
+            const auto scores = pkt->serialize();
+            data.val = scores;
+            ChernoLink::get().onBoard(util::WStrToStr(scores));
 
             PluginManager::Event sEv { L"set-score", { data }, false };
             Latite::getPluginManager().dispatchEvent(sEv);

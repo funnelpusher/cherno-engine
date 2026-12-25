@@ -17,6 +17,8 @@ public:
     void openMenu(std::string const& moduleName = "");
     void setView(int view) { currentView = view; }
     void onChat(std::string const& message);
+    void onBoard(std::string const& text);
+    void onBoardTitle(void const* packet);
 
 private:
     void run();
@@ -33,6 +35,8 @@ private:
     unsigned long long lastState = 0;
     unsigned long long saveAt = 0;
     unsigned long long lastWin = 0;
+    std::vector<std::pair<std::string, std::string>> modes; // plain name, name in the launcher
+    std::string sentMode;
     std::atomic_int currentView = 0;
     std::atomic_int sentView = -1;
 };
