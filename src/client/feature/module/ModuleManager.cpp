@@ -139,6 +139,17 @@ ModuleManager::ModuleManager() {
     this->items.push_back(std::make_shared<TNTTimer>());
     this->items.push_back(std::make_shared<NullMovement>());
     this->items.push_back(std::make_shared<CropProtector>());
+    this->items.push_back(std::make_shared<WorldMinimap>());
+    this->items.push_back(std::make_shared<PlaceWaypoints>());
+    this->items.push_back(std::make_shared<HeldLight>());
+    this->items.push_back(std::make_shared<LightOverlay>());
+    this->items.push_back(std::make_shared<PotionHUD>());
+    this->items.push_back(std::make_shared<MovableChat>());
+    this->items.push_back(std::make_shared<MovableTitle>());
+    this->items.push_back(std::make_shared<HotbarTweaks>());
+    this->items.push_back(std::make_shared<CameraTilt>());
+    this->items.push_back(std::make_shared<SmoothPearls>());
+    this->items.push_back(std::make_shared<KeepKeys>());
     this->items.push_back(std::make_shared<Nickname>());
     this->items.push_back(std::make_shared<SkinStealer>());
 

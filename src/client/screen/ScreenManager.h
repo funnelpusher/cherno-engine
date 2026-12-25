@@ -76,5 +76,6 @@ public:
 private:
     void activateScreen(Screen& screen, bool ignoreAnims = false);
     std::optional<std::reference_wrapper<Screen>> activeScreen;
+    bool grabOnExit = true;
     std::atomic_bool shuttingDown = false;
 };

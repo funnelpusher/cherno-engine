@@ -21,6 +21,9 @@ void ScreenManager::activateScreen(Screen& screen, bool ignoreAnims) {
         this->activeScreen->get().setActive(false);
     }
 
+    // With the pause menu open, taking the mouse back on exit would leave the player stuck behind it
+    auto* client = SDK::ClientInstance::get();
+    if (!this->activeScreen) grabOnExit = client && client->minecraftGame && client->minecraftGame->isCursorGrabbed();
     this->activeScreen = screen;
     screen.setActive(true, ignoreAnims);
     SDK::ClientInstance::get()->releaseCursor();
@@ -31,7 +34,7 @@ void ScreenManager::exitCurrentScreen() {
         this->activeScreen->get().resetInputState();
         this->activeScreen->get().setActive(false);
         this->activeScreen = std::nullopt;
-        SDK::ClientInstance::get()->grabCursor();
+        if (grabOnExit) SDK::ClientInstance::get()->grabCursor();
     }
 }
 

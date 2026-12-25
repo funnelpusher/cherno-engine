@@ -393,6 +393,7 @@ SDK::GuiMessage& GenericHooks::hkAddMessage(void* obj, SDK::GuiMessage& msg) {
 }
 
 void GenericHooks::hkUpdatePlayer(SDK::CameraComponent* obj, void* a, void* b) {
+    CameraTweaks::before(obj);
     UpdatePlayerCameraEvent ev {};
     Eventing::get().dispatch(ev);
 
@@ -403,9 +404,11 @@ void GenericHooks::hkUpdatePlayer(SDK::CameraComponent* obj, void* a, void* b) {
         obj->lookAngles = util::RotToQuaternion(*ev.getNewRot());
         UpdatePlayerHook->oFunc<decltype(&hkUpdatePlayer)>()(obj, a, b);
         obj->lookAngles = origAngles;
+        CameraTweaks::after(obj);
         return;
     }
     UpdatePlayerHook->oFunc<decltype(&hkUpdatePlayer)>()(obj, a, b);
+    CameraTweaks::after(obj);
 }
 
 void GenericHooks::hkOnUri(void* obj, void* pUri) {

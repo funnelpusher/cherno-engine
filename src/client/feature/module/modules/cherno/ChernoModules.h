@@ -8,6 +8,10 @@
 #include "../../HUDModule.h"
 #include "../../TextModule.h"
 
+namespace SDK {
+    class CameraComponent;
+}
+
 // Modules written for Cherno. They only read the local player's own state and never automate play.
 
 // Counts one kind of item, shown as an icon, as text, or both.
@@ -349,4 +353,183 @@ public:
 
 private:
     void onClick(Event& ev);
+};
+
+// Draws the ground around the player. It never shows players or mobs.
+class WorldMinimap : public HUDModule {
+public:
+    WorldMinimap();
+    void render(DrawUtil& ctx, bool isDefault, bool inEditor) override;
+
+private:
+    static constexpr int size = 64;
+    struct Cell {
+        int x = INT_MIN, z = INT_MIN, y = 0;
+        uint32_t color = 0;
+    };
+    void onTick(Event& ev);
+
+    ValueType zoom = FloatValue(4.f);
+    ValueType showCoords = BoolValue(true);
+    std::mutex lock;
+    std::array<Cell, size * size> cells {};
+    int next = 0;
+    void* lastDimension = nullptr;
+};
+
+class PlaceWaypoints : public Module {
+public:
+    PlaceWaypoints();
+
+private:
+    struct Point {
+        std::string world, dimension, name;
+        float x = 0.f, y = 0.f, z = 0.f;
+        bool death = false;
+    };
+    void onKey(Event& ev);
+    void onTick(Event& ev);
+    void onLayer(Event& ev);
+    void onLevel(Event& ev);
+    void load();
+    void save();
+    std::vector<Point> here();
+
+    ValueType addKey = KeyValue('B');
+    ValueType removeKey = KeyValue(VK_DELETE);
+    ValueType nextName = TextValue(L"");
+    ValueType deaths = BoolValue(true);
+    ValueType beams = BoolValue(true);
+    ValueType maxDistance = FloatValue(2000.f);
+    ValueType textSize = FloatValue(22.f);
+    ValueType color = ColorValue(0.63f, 0.42f, 1.f, 1.f);
+    std::mutex lock;
+    std::vector<Point> points;
+    bool loaded = false;
+    bool wasAlive = false;
+};
+
+class HeldLight : public Module {
+public:
+    HeldLight();
+
+private:
+    void onTick(Event& ev);
+    void onGamma(Event& ev);
+    ValueType strength = FloatValue(5.f);
+    std::atomic<float> target = 0.f;
+    float current = 0.f;
+};
+
+class LightOverlay : public Module {
+public:
+    LightOverlay();
+    void onEnable() override { failed = false; }
+
+private:
+    struct Spot {
+        float x, y, z;
+        bool always;
+    };
+    void onTick(Event& ev);
+    void onLevel(Event& ev);
+    ValueType range = FloatValue(8.f);
+    std::mutex lock;
+    std::vector<Spot> spots;
+    int ticks = 0;
+    bool failed = false;
+};
+
+class PotionHUD : public TextModule {
+public:
+    PotionHUD();
+
+protected:
+    std::wstringstream text(bool isDefault, bool inEditor) override;
+
+private:
+    void onTick(Event& ev);
+    std::mutex lock;
+    std::wstring current;
+};
+
+// Moves one of Minecraft's own screen parts by an offset, and puts it back when turned off.
+class MovableControl : public Module {
+public:
+    MovableControl(std::string const& name, std::wstring const& title, std::wstring const& desc,
+                   std::vector<std::string> controls);
+
+private:
+    struct Moved {
+        SDK::UIControl* control = nullptr;
+        Vec2 original, written;
+    };
+    void onLayer(Event& ev);
+    std::vector<std::string> controls;
+    std::vector<Moved> moved;
+    ValueType right = FloatValue(0.f);
+    ValueType down = FloatValue(0.f);
+    ValueType hide = BoolValue(false);
+};
+
+class MovableChat : public MovableControl {
+public:
+    MovableChat();
+};
+
+class MovableTitle : public MovableControl {
+public:
+    MovableTitle();
+};
+
+class HotbarTweaks : public MovableControl {
+public:
+    HotbarTweaks();
+};
+
+// Changes only what is drawn. The real camera is put back before the game uses it to aim.
+class CameraTweaks {
+public:
+    static void before(SDK::CameraComponent* camera);
+    static void after(SDK::CameraComponent* camera);
+    inline static std::atomic<float> tilt = 0.f;
+    inline static std::atomic_bool pearlArmed = false;
+    inline static std::atomic<float> pearlSeconds = 0.f;
+};
+
+class CameraTilt : public Module {
+public:
+    CameraTilt();
+    void onDisable() override { CameraTweaks::tilt = 0.f; }
+
+private:
+    void onTick(Event& ev);
+    ValueType degrees = FloatValue(5.f);
+};
+
+class SmoothPearls : public Module {
+public:
+    SmoothPearls();
+    void onDisable() override {
+        CameraTweaks::pearlSeconds = 0.f;
+        CameraTweaks::pearlArmed = false;
+    }
+
+private:
+    void onTick(Event& ev);
+    void onClick(Event& ev);
+    ValueType time = FloatValue(0.25f);
+    std::chrono::steady_clock::time_point thrown {};
+};
+
+// Keys still held down when a menu closes start working again without pressing them twice.
+class KeepKeys : public Module {
+public:
+    KeepKeys();
+
+private:
+    void onTick(Event& ev);
+    void afterMove(Event& ev);
+    std::atomic_bool pending = false;
+    std::array<bool, 4> restore {};
 };
