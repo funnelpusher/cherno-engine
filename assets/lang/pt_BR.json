@@ -1,7 +1,7 @@
 {
   "name": "Português (Brasil)",
   "translations": {
-    "client.intro.welcome": "Seja bem-vindo ao Cherno Engine!",
+    "client.intro.welcome": "Seja bem-vindo ao Jewz Engine!",
     "client.intro.menubutton": "Pressione {} em um mundo ou servidor para abrir a lista de modificações.",
     "client.settings.menuKey.name": "Tecla do menu",
     "client.settings.ejectKey.name": "Tecla de injeção",
@@ -34,7 +34,7 @@
     "client.settings.centerCursor.desc": "A mira sera centralizada quando você abrir o menu.",
     "client.settings.snapLines.desc": "Linhas guias para ajudar no alinhamento dos módulos",
     "client.settings.detectLanguage.name": "Detectar idioma",
-    "client.settings.detectLanguage.desc": "Trocar automaticamente o idioma do Cherno sem se basear no idioma do sistema.",
+    "client.settings.detectLanguage.desc": "Trocar automaticamente o idioma do Jewz sem se basear no idioma do sistema.",
     "client.settings.mcRendererFont.default.name": "Padrão",
     "client.settings.mcRendererFont.notoSans.name": "Noto Sans",
     "client.settings.mcRendererFont.default.desc": "A fonte padrão do UI (Mojangles por padrão)",
@@ -431,7 +431,7 @@
     "client.module.autoGG.customMessage.desc": "A mensagem para enviar",
     "client.commands.help.desc": "Mostrar todos os comando e descrições.",
     "client.commands.eject.ejectMsg.name": "Cliente descarregado.",
-    "client.commands.eject.desc": "Remover Cherno do jogo.",
+    "client.commands.eject.desc": "Remover Jewz do jogo.",
     "client.commands.setPrefix.success.name": "O prefixo do comando foi definido para &7'{}'",
     "client.commands.setPrefix.desc": "Ver prefixo de comando",
     "client.commands.toggle.msg.unknownModule.name": "Módulo desconhecido {}",
