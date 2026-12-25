@@ -5,6 +5,11 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
+# Only the newest build may publish, so an older one can never replace it
+concurrency:
+  group: engine
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: windows-latest
