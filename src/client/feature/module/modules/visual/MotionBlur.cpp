@@ -17,6 +17,7 @@ MotionBlur::MotionBlur()
 }
 
 void MotionBlur::clear() {
+    SafeRelease(&frame);
     SafeRelease(&trail);
     filled = false;
 }
@@ -38,28 +39,34 @@ void MotionBlur::onRendererInit(Event&) {
     clear();
 }
 
-bool MotionBlur::copyScreen(ID2D1DeviceContext* ctx) {
-    auto* screen = Latite::getRenderer().getBitmap();
-    if (!screen) return false;
+bool MotionBlur::prepare(ID2D1DeviceContext* ctx, ID2D1Bitmap1* screen) {
     const auto size = screen->GetPixelSize();
     if (trail) {
         const auto old = trail->GetPixelSize();
         if (old.width != size.width || old.height != size.height) clear();
     }
-    // The blend drawn just now has to reach the screen before it is copied, or the trail never builds up
-    ctx->Flush();
+    if (!trail) {
+        const auto props =
+            D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET,
+                                    D2D1::PixelFormat(DXGI_FORMAT_R16G16B16A16_FLOAT, D2D1_ALPHA_MODE_PREMULTIPLIED));
+        if (FAILED(ctx->CreateBitmap(size, nullptr, 0, props, &trail))) {
+            trail = nullptr;
+            return false;
+        }
+        filled = false;
+    }
     // Ignoring alpha keeps the picture solid. Fall back to the screen's own format if the copy is not allowed.
     for (const auto alpha : { D2D1_ALPHA_MODE_IGNORE, screen->GetPixelFormat().alphaMode }) {
-        if (!trail) {
+        if (!frame) {
             const auto props = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE,
                                                        D2D1::PixelFormat(screen->GetPixelFormat().format, alpha));
-            if (FAILED(ctx->CreateBitmap(size, nullptr, 0, props, &trail))) {
-                trail = nullptr;
+            if (FAILED(ctx->CreateBitmap(size, nullptr, 0, props, &frame))) {
+                frame = nullptr;
                 continue;
             }
         }
-        if (SUCCEEDED(trail->CopyFromBitmap(nullptr, screen, nullptr))) return true;
-        clear();
+        if (SUCCEEDED(frame->CopyFromBitmap(nullptr, screen, nullptr))) return true;
+        SafeRelease(&frame);
     }
     return false;
 }
@@ -73,24 +80,32 @@ void MotionBlur::onRenderOverlay(Event& genericEv) {
     }
 
     auto* ctx = reinterpret_cast<RenderOverlayEvent&>(genericEv).getDeviceContext();
+    auto* screen = Latite::getRenderer().getBitmap();
+    if (!screen) return;
+    ctx->Flush();
+    if (!prepare(ctx, screen)) return;
+
     const auto now = std::chrono::steady_clock::now();
     const float passed = std::chrono::duration<float, std::milli>(now - updated).count();
+    updated = now;
     if (passed > 250.f) filled = false;
+    // Even out small hitches between frames, so the trail does not flicker in length
+    step = filled ? step + (std::clamp(passed, 0.5f, 50.f) - step) * 0.15f : std::clamp(passed, 0.5f, 50.f);
 
-    // How long the trail lasts: about 10 ms at the lowest setting and 160 ms at the highest
+    // How long the trail lasts: about 12 ms at the lowest setting and 190 ms at the highest
     const float share = std::clamp(std::get<FloatValue>(amount).value / 100.f, 0.f, 1.f);
-    const float fade = 10.f + 150.f * share * share;
-    // At very high frame rates the trail is redrawn each frame but refreshed about 120 times a second. That keeps
-    // small color steps from rounding away and leaving ghosts.
-    const bool refresh = !filled || passed >= 8.f;
-    if (filled) {
-        const float keep = std::min(std::exp(-std::max(passed, 1.f) / fade), 0.95f);
-        const auto size = Latite::getRenderer().getScreenSize();
-        const auto area = D2D1::RectF(0.f, 0.f, size.width, size.height);
-        ctx->DrawBitmap(trail, &area, keep);
-    }
-    if (refresh) {
-        filled = copyScreen(ctx);
-        updated = now;
-    }
+    const float fade = 12.f + 178.f * share * share;
+    const float fresh = filled ? 1.f - std::exp(-step / fade) : 1.f;
+
+    const auto size = Latite::getRenderer().getScreenSize();
+    const auto area = D2D1::RectF(0.f, 0.f, size.width, size.height);
+    ID2D1Image* before = nullptr;
+    ctx->GetTarget(&before);
+    ctx->SetTarget(trail);
+    if (!filled) ctx->Clear(D2D1::ColorF(0.f, 0.f, 0.f, 1.f));
+    ctx->DrawBitmap(frame, area, fresh, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
+    ctx->SetTarget(before);
+    SafeRelease(&before);
+    ctx->DrawBitmap(trail, area, 1.f, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
+    filled = true;
 }

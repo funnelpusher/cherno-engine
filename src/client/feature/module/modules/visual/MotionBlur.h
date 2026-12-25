@@ -20,10 +20,12 @@ public:
 
 private:
     void clear();
-    bool copyScreen(ID2D1DeviceContext* ctx);
+    bool prepare(ID2D1DeviceContext* ctx, ID2D1Bitmap1* screen);
 
-    ID2D1Bitmap1* trail = nullptr;
+    ID2D1Bitmap1* frame = nullptr; // this frame, copied from the screen
+    ID2D1Bitmap1* trail = nullptr; // every earlier frame mixed together, in extra color depth so it fades evenly
     bool filled = false;
+    float step = 8.f;
     std::chrono::steady_clock::time_point updated {};
     ValueType amount = FloatValue(50.f);
 };
