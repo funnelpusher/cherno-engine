@@ -13,6 +13,7 @@ namespace SDK {
         COMMAND_REQUEST = 0x4D,
         TOAST_REQUEST = 0xBA,
         MODAL_FORM_REQUEST = 0x64,
+        SET_DISPLAY_OBJECTIVE = 0x6b,
         SET_SCORE = 0x6c,
         COUNT,
     };
