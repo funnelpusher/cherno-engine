@@ -1,3 +1,13 @@
+# Cherno Engine
+
+The in-game part of the Cherno client, for Minecraft: Bedrock Edition 1.26.7x on Windows.
+
+This is a modified version of [Latite Client](https://github.com/LatiteClient/Latite) by Imrglop and the Latite contributors. Modified December 2026: new name, logo, colors and data folder, and some modules removed. It is not an official Latite release. Licensed under the GNU GPL v3, see LICENSE.
+
+---
+
+The original Latite README follows.
+
 # Latite Client
 
 [![Discord](https://img.shields.io/discord/885656043521179680)](https://discord.gg/GpV3w5tyBs)

@@ -1,0 +1,31 @@
+name: Build Cherno Engine
+on:
+  push:
+    branches: ["master"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - uses: seanmiddleditch/gha-setup-ninja@v3
+      - name: Build
+        shell: pwsh
+        run: |
+          cmake -B out -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=cl.exe -DCMAKE_CXX_COMPILER=cl.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build out
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item out/Latite.dll ChernoEngine.dll
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ChernoEngine
+          path: |
+            ChernoEngine.dll
+            LICENSE
+          if-no-files-found: error

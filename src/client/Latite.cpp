@@ -199,7 +199,7 @@ DWORD __stdcall startThreadImpl(HINSTANCE dll) {
     } else {
         std::stringstream ss;
         ss << "Latite Client does not support your version: " << Latite::get().gameVersion
-           << ". Latite only supports the following versions:\n\n";
+           << ". Cherno Engine only supports the following versions:\n\n";
 
         for (const auto key : Latite::supportedMinecraftVersions) {
             ss << key << "\n";
@@ -568,11 +568,11 @@ void Latite::threadsafeInit() {
     std::string vstr(this->version);
 
 #if defined(LATITE_NIGHTLY)
-    auto ws = util::StrToWStr("Latite Client [NIGHTLY] " + gameVersion + " " + vstr + "/" + getBuildTimestamp());
+    auto ws = util::StrToWStr("Cherno Engine [NIGHTLY] " + gameVersion + " " + vstr + "/" + getBuildTimestamp());
 #elif defined(LATITE_DEBUG)
-    auto ws = util::StrToWStr("Latite Client [DEBUG] " + gameVersion + " " + vstr + "/" + getBuildTimestamp());
+    auto ws = util::StrToWStr("Cherno Engine [DEBUG] " + gameVersion + " " + vstr + "/" + getBuildTimestamp());
 #else
-    auto ws = util::StrToWStr("Latite Client " + vstr);
+    auto ws = util::StrToWStr("Cherno Engine " + vstr);
 #endif
 
     SetWindowTextW(SDK::GameCore::get()->hwnd, ws.c_str());
