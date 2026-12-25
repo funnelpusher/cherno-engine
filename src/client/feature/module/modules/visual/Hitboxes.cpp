@@ -17,6 +17,8 @@ Hitboxes::Hitboxes()
                LocalizeString::get("client.module.hitboxes.showLookingAt.desc"), this->showLine);
     addSetting("lookingAt", LocalizeString::get("client.module.hitboxes.lookingAt.name"),
                LocalizeString::get("client.module.hitboxes.lookingAt.desc"), this->lineColor, "showLookingAt"_istrue);
+    addSliderSetting("lookLength", L"Eye line length (blocks)", L"", lookLength, FloatValue(0.f), FloatValue(5.f),
+                     FloatValue(0.25f), "showLookingAt"_istrue);
     addSetting("items", LocalizeString::get("client.module.hitboxes.items.name"),
                LocalizeString::get("client.module.hitboxes.items.desc"), items);
 
@@ -76,7 +78,7 @@ void Hitboxes::onRenderLevel(RenderLevelEvent& event) {
         if (willShowLine) {
             float calcYaw = (entt->getRot().y + 90) * (pi_f / 180);
             float calcPitch = entt->getRot().x * -(pi_f / 180);
-            float mod = 1.f;
+            float mod = std::get<FloatValue>(lookLength).value;
 
             Vec3 offset;
             offset.x = cos(calcYaw) * cos(calcPitch) * mod;

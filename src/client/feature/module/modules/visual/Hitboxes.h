@@ -21,6 +21,7 @@ private:
     ValueType showLine = BoolValue(true);
     ValueType lineColor = ColorValue(0.f, 0.f, 1.f, 1.f);
 
+    ValueType lookLength = FloatValue(1.f);
     ValueType showHelper = BoolValue(false);
     ValueType helperLineColor = ColorValue(1.f, 0.f, 1.f, 1.f);
 

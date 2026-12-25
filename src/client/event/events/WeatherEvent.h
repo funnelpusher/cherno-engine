@@ -12,6 +12,10 @@ public:
 
     bool shouldShowWeather() { return showWeather; }
 
+    void setLevels(float rain, float thunder) { levels = { rain, thunder }; }
+    std::optional<std::pair<float, float>> getLevels() { return levels; }
+
 protected:
     bool showWeather = true;
+    std::optional<std::pair<float, float>> levels;
 };

@@ -31,4 +31,5 @@ private:
     ValueType usePixelAverage = BoolValue(true);
     ValueType intensity = FloatValue(5.f);
     ValueType opacity = FloatValue(5.f);
+    ValueType strength = FloatValue(1.f);
 };

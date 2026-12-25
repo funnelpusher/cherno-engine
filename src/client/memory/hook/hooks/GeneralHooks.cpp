@@ -347,6 +347,25 @@ void GenericHooks::hkDimensionTick(SDK::Dimension* obj) {
         obj->weather->data = SDK::Weather::WeatherData {};
     }
 
+    // Shows the chosen weather, and puts the real one back when the player turns that off
+    static std::optional<SDK::Weather::WeatherData> realWeather;
+    static SDK::Weather* changedWeather = nullptr;
+    if (auto* weather = obj->weather) {
+        if (const auto levels = ev.getLevels()) {
+            auto& d = weather->data;
+            if (changedWeather != weather) {
+                changedWeather = weather;
+                realWeather = d;
+            }
+            d.rain = d.rainTransition = d.rainTransitionOld = levels->first;
+            d.thunder = d.thunderTransition = d.thunderTransitionOld = levels->second;
+        } else if (changedWeather == weather && realWeather) {
+            weather->data = *realWeather;
+            changedWeather = nullptr;
+            realWeather.reset();
+        }
+    }
+
     DimensionHook->oFunc<decltype(&hkDimensionTick)>()(obj);
 }
 

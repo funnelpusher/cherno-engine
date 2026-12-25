@@ -15,6 +15,8 @@ private:
     EnumData mode;
 
     ValueType showDamage = BoolValue(false);
+    ValueType showMainhand = BoolValue(true);
+    ValueType showOffhand = BoolValue(true);
     ValueType percentage = BoolValue(true);
     ValueType txtColor = ColorValue();
 

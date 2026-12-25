@@ -12,7 +12,8 @@ MotionBlur::MotionBlur()
                LocalizeString::get("client.module.motionBlur.usePixelAverage.desc"), usePixelAverage);
     addSliderSetting("intensity", LocalizeString::get("client.module.motionBlur.intensity.name"),
                      LocalizeString::get("client.module.motionBlur.intensity.desc"), intensity, FloatValue(0.f),
-                     FloatValue(20.f), FloatValue(1.f), "usePixelAverage"_istrue);
+                     FloatValue(40.f), FloatValue(1.f), "usePixelAverage"_istrue);
+    addSliderSetting("strength", L"Extra strength", L"", strength, FloatValue(1.f), FloatValue(10.f), FloatValue(1.f));
     addSliderSetting("opacity", LocalizeString::get("client.module.motionBlur.opacity.name"),
                      LocalizeString::get("client.module.motionBlur.opacity.desc"), opacity, FloatValue(2.f),
                      FloatValue(16.f), FloatValue(1.f));
@@ -82,7 +83,7 @@ void MotionBlur::onRenderOverlay(Event& genericEv) {
                 ID2D1Bitmap1* frame = m_frameHistory[i];
                 if (frame) {
                     float ageFactor = frameCount > 1 ? static_cast<float>(i) / (frameCount - 1) : 1.f;
-                    float finalOpacity = maxOpacity * powf(ageFactor, 3.f);
+                    float finalOpacity = maxOpacity * powf(ageFactor, 3.f - 0.28f * (std::get<FloatValue>(strength).value - 1.f));
 
                     ctx->DrawBitmap(frame, &rc, finalOpacity);
                 }
@@ -101,8 +102,10 @@ void MotionBlur::onRenderOverlay(Event& genericEv) {
         }
     } else {
         if (m_previousFrameBitmap) {
-            float blendOpacity = opacityValue / 12.f;
-            if (blendOpacity > 1.f) blendOpacity = 1.f;
+            float blendOpacity = opacityValue / 17.f;
+            // Extra strength moves the blend closer to fully keeping the last frame, but never all the way
+            blendOpacity += (0.97f - blendOpacity) * (std::get<FloatValue>(strength).value - 1.f) / 9.f;
+            if (blendOpacity > 0.97f) blendOpacity = 0.97f;
             ctx->DrawBitmap(m_previousFrameBitmap, &rc, blendOpacity);
         }
 

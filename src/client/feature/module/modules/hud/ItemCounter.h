@@ -13,4 +13,5 @@ private:
     ValueType potions = BoolValue(true), crystals = BoolValue(false), totems = BoolValue(false),
               xpBottles = BoolValue(false), arrow = BoolValue(true);
     ValueType alwaysShow = BoolValue(true);
+    EnumData direction;
 };

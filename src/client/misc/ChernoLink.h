@@ -15,6 +15,7 @@ public:
     void stop();
     void update();
     void openMenu(std::string const& moduleName = "");
+    void setView(int view) { currentView = view; }
     void onChat(std::string const& message);
 
 private:
@@ -32,4 +33,6 @@ private:
     unsigned long long lastState = 0;
     unsigned long long saveAt = 0;
     unsigned long long lastWin = 0;
+    std::atomic_int currentView = 0;
+    std::atomic_int sentView = -1;
 };

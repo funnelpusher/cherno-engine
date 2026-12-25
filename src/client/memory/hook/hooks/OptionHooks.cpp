@@ -3,6 +3,7 @@
 #include "client/event/Eventing.h"
 #include "client/event/events/GammaEvent.h"
 #include "client/event/events/PerspectiveEvent.h"
+#include "client/misc/ChernoLink.h"
 #include "client/event/events/HideHandEvent.h"
 #include "client/event/events/SensitivityEvent.h"
 
@@ -24,6 +25,7 @@ int OptionHooks::Options_getPerspective(void* options) {
     auto o = getPerspectiveHook->oFunc<decltype(&Options_getPerspective)>()(options);
     PerspectiveEvent ev { o };
     Eventing::get().dispatch(ev);
+    ChernoLink::get().setView(o);
     return o;
 }
 

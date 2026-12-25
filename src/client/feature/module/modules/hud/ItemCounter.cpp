@@ -54,6 +54,9 @@ ItemCounter::ItemCounter()
     std::string crystalT = "textures/items/end_crystal";
 
     addSetting("alwaysShow", LocalizeString::get("client.hudmodule.itemCounter.alwaysShow.name"), L"", alwaysShow);
+    direction.addEntry(EnumEntry { 0, std::wstring(L"Vertical") });
+    direction.addEntry(EnumEntry { 1, std::wstring(L"Horizontal") });
+    addEnumSetting("direction", L"Direction", L"", direction);
     addSetting("potions", LocalizeString::get("client.hudmodule.itemCounter.potions.name"), L"", potions);
     addSetting("arrows", LocalizeString::get("client.hudmodule.itemCounter.arrows.name"), L"", arrow);
     addSetting("crystals", LocalizeString::get("client.hudmodule.itemCounter.crystals.name"), L"", crystals);
@@ -104,12 +107,15 @@ void ItemCounter::render(DrawUtil& ct, bool isDefault, bool inEditor) {
 
             dc.drawText(textRect, txt.c_str(), d2d::Colors::WHITE, Renderer::FontSelection::PrimaryRegular, 30.f,
                         DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-            pos.y += 48.f;
+            if (direction.getSelectedKey() == 1)
+                pos.x += 110.f;
+            else
+                pos.y += 48.f;
             renderedCounterList++;
         }
     }
 
-    this->rect.right = this->rect.left + 150.f;
-
-    this->rect.bottom = this->rect.top + (renderedCounterList * 48.f);
+    const bool across = direction.getSelectedKey() == 1;
+    this->rect.right = this->rect.left + (across ? std::max(renderedCounterList, 1) * 110.f : 150.f);
+    this->rect.bottom = this->rect.top + (across ? 48.f : renderedCounterList * 48.f);
 }

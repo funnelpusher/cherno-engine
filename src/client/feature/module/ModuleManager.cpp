@@ -109,7 +109,6 @@ ModuleManager::ModuleManager() {
     this->items.push_back(std::make_shared<DirectionHud>());
     this->items.push_back(std::make_shared<AutoGG>());
     this->items.push_back(std::make_shared<HiveTranslate>());
-    this->items.push_back(std::make_shared<FrameTimeDisplay>());
     this->items.push_back(std::make_shared<BlockGame>());
     this->items.push_back(std::make_shared<KillNotification>());
     this->items.push_back(std::make_shared<ArrowCounter>());
@@ -126,6 +125,12 @@ ModuleManager::ModuleManager() {
     this->items.push_back(std::make_shared<ChatTweaks>());
     this->items.push_back(std::make_shared<BetterTooltips>());
     this->items.push_back(std::make_shared<BetterThirdPerson>());
+    this->items.push_back(std::make_shared<TotemCounter>());
+    this->items.push_back(std::make_shared<TimeChanger>());
+    this->items.push_back(std::make_shared<WeatherChanger>());
+    this->items.push_back(std::make_shared<DoubleClickPrevent>());
+    this->items.push_back(std::make_shared<SwordBlock>());
+    this->items.push_back(std::make_shared<ShulkerPreview>());
 
     for (auto& mod : items) {
         mod->onInit();

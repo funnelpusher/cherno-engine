@@ -10,15 +10,40 @@
 
 // Modules written for Cherno. They only read the local player's own state and never automate play.
 
-class ArrowCounter : public TextModule {
+// Counts one kind of item, shown as an icon, as text, or both.
+class IconCounter : public HUDModule {
+public:
+    IconCounter(std::string const& name, std::wstring const& title, std::wstring const& desc, std::string itemId,
+                std::string texture, std::wstring label);
+    void render(DrawUtil& ctx, bool isDefault, bool inEditor) override;
+    [[nodiscard]] bool forceMinecraftRenderer() override { return true; }
+
+protected:
+    virtual bool wanted() { return true; }
+
+private:
+    std::string itemId;
+    std::string texture;
+    std::wstring label;
+    EnumData style;
+    ValueType showEmpty = BoolValue(true);
+    ValueType textColor = ColorValue(1.f, 1.f, 1.f, 1.f);
+};
+
+class ArrowCounter : public IconCounter {
 public:
     ArrowCounter();
 
 protected:
-    std::wstringstream text(bool isDefault, bool inEditor) override;
+    bool wanted() override;
 
 private:
     ValueType onlyWithBow = BoolValue(false);
+};
+
+class TotemCounter : public IconCounter {
+public:
+    TotemCounter();
 };
 
 class BetterHunger : public TextModule {
@@ -42,6 +67,7 @@ public:
 private:
     ValueType iron = BoolValue(true), gold = BoolValue(true), diamond = BoolValue(true), emerald = BoolValue(true);
     ValueType hideEmpty = BoolValue(false);
+    EnumData direction;
     ValueType textColor = ColorValue(1.f, 1.f, 1.f, 1.f);
 };
 
@@ -52,7 +78,9 @@ public:
     [[nodiscard]] bool forceMinecraftRenderer() override { return true; }
 
 private:
-    ValueType background = BoolValue(true);
+    EnumData look;
+    EnumData direction;
+    ValueType opacity = FloatValue(85.f);
     ValueType bgColor = ColorValue(0.f, 0.f, 0.f, 0.5f);
 };
 
@@ -189,4 +217,63 @@ private:
     void onRenderLevel(Event& ev);
     ValueType amount = FloatValue(125.f);
     std::atomic_bool thirdPerson = false;
+};
+
+class TimeChanger : public Module {
+public:
+    TimeChanger();
+
+private:
+    void onTime(Event& ev);
+    EnumData preset;
+    ValueType hour = FloatValue(12.f);
+};
+
+class WeatherChanger : public Module {
+public:
+    WeatherChanger();
+
+private:
+    void onWeather(Event& ev);
+    EnumData kind;
+    ValueType intensity = FloatValue(100.f);
+};
+
+class DoubleClickPrevent : public Module {
+public:
+    DoubleClickPrevent();
+
+private:
+    void onClick(Event& ev);
+    ValueType gap = FloatValue(50.f);
+    ValueType left = BoolValue(true), right = BoolValue(false);
+    std::array<std::chrono::steady_clock::time_point, 3> last {};
+    std::array<bool, 3> dropped {};
+};
+
+class SwordBlock : public Module {
+public:
+    SwordBlock();
+    void onDisable() override;
+
+private:
+    void onUpdate(Event& ev);
+    float amount = 0.f;
+};
+
+class ShulkerPreview : public TextModule {
+public:
+    ShulkerPreview();
+
+protected:
+    std::wstringstream text(bool isDefault, bool inEditor) override;
+
+private:
+    void onTick(Event& ev);
+    ValueType maxLines = FloatValue(12.f);
+    std::mutex lock;
+    std::wstring current;
+    void* lastTag = nullptr;
+    int lastSlot = -1;
+    int ticks = 0;
 };

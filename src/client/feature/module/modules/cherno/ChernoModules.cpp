@@ -5,12 +5,17 @@
 #include <cmath>
 
 #include "client/event/events/ChatMessageEvent.h"
+#include "client/event/events/ClickEvent.h"
+#include "client/event/events/GetTimeEvent.h"
 #include "client/event/events/KeyUpdateEvent.h"
 #include "client/event/events/PerspectiveEvent.h"
 #include "client/event/events/RenderLevelEvent.h"
 #include "client/event/events/SendPacketEvent.h"
 #include "client/event/events/SensitivityEvent.h"
 #include "client/event/events/TickEvent.h"
+#include "client/event/events/UpdateEvent.h"
+#include "client/event/events/WeatherEvent.h"
+#include "mc/common/entity/component/ActorEquipmentComponent.h"
 #include "mc/common/network/packet/CommandRequestPacket.h"
 
 namespace {
@@ -42,6 +47,12 @@ namespace {
         if (!inv) return nullptr;
         const int slot = player()->supplies->selectedSlot;
         return slot >= 0 && slot < 9 ? inv->getItem(slot) : nullptr;
+    }
+
+    SDK::ItemStack* offhandStack() {
+        auto* p = player();
+        auto* gear = p ? p->tryGetComponent<SDK::ActorEquipmentComponent>() : nullptr;
+        return gear && gear->handContainer ? gear->handContainer->getItem(1) : nullptr;
     }
 
     int countOf(std::string_view id) {
@@ -157,21 +168,61 @@ namespace {
     std::deque<Sound> sounds;
 }
 
-ArrowCounter::ArrowCounter()
-    : TextModule("ArrowCounter", L"Arrow Counter", L"Shows how many arrows you have.", HUD) {
-    addSetting("onlyWithBow", L"Only when holding a bow", L"", onlyWithBow);
-    std::get<TextValue>(suffix).str = L" arrows";
+IconCounter::IconCounter(std::string const& name, std::wstring const& title, std::wstring const& desc,
+                         std::string itemId, std::string texture, std::wstring label)
+    : HUDModule(name, title, desc, HUD)
+    , itemId(std::move(itemId))
+    , texture(std::move(texture))
+    , label(std::move(label)) {
+    style.addEntry(EnumEntry { 0, std::wstring(L"Icon and number") });
+    style.addEntry(EnumEntry { 1, std::wstring(L"Text and number") });
+    style.addEntry(EnumEntry { 2, std::wstring(L"Icon, number and text") });
+    addEnumSetting("style", L"Show", L"", style);
+    addSetting("showEmpty", L"Show when you have none", L"", showEmpty);
+    addSetting("textColor", L"Text color", L"", textColor);
 }
 
-std::wstringstream ArrowCounter::text(bool isDefault, bool inEditor) {
-    std::wstringstream out;
-    if (std::get<BoolValue>(onlyWithBow) && !isDefault && !inEditor) {
-        auto* item = itemOf(heldStack());
-        if (!item || !isBow(item->id.getString())) return out;
+void IconCounter::render(DrawUtil& generic, bool, bool inEditor) {
+    constexpr float height = 40.f;
+    rect.bottom = rect.top + height;
+    if (!generic.isMinecraft() || !inventory()) return;
+    auto& dc = reinterpret_cast<MCDrawUtil&>(generic);
+
+    int n = countOf(itemId);
+    if (auto* item = itemOf(offhandStack()); item && item->id.getString() == itemId) n += offhandStack()->itemCount;
+    if (!inEditor && ((!n && !std::get<BoolValue>(showEmpty)) || !wanted())) return;
+
+    float x = 0.f;
+    if (style.getSelectedKey() != 1) {
+        SDK::TexturePtr image {};
+        dc.renderCtx->getTexture(&image, SDK::ResourceLocation(texture.c_str(), 0), false);
+        dc.drawImage(image, { 0.f, 0.f }, { height, height }, d2d::Colors::WHITE);
+        x = height + 6.f;
     }
-    out << countOf("arrow");
-    return out;
+    std::wstring text = std::to_wstring(n);
+    if (style.getSelectedKey() != 0) text += L" " + label;
+    const auto size = dc.getTextSize(text, Renderer::FontSelection::PrimaryRegular, 28.f);
+    dc.drawText({ x, 0.f, x + size.x + 4.f, height }, text, std::get<ColorValue>(textColor).getMainColor(),
+                Renderer::FontSelection::PrimaryRegular, 28.f, DWRITE_TEXT_ALIGNMENT_LEADING,
+                DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+    rect.right = rect.left + x + size.x + 4.f;
 }
+
+ArrowCounter::ArrowCounter()
+    : IconCounter("ArrowCounter", L"Arrow Counter", L"Shows how many arrows you have.", "arrow",
+                  "textures/items/arrow", L"arrows") {
+    addSetting("onlyWithBow", L"Only when holding a bow", L"", onlyWithBow);
+}
+
+bool ArrowCounter::wanted() {
+    if (!std::get<BoolValue>(onlyWithBow)) return true;
+    auto* item = itemOf(heldStack());
+    return item && isBow(item->id.getString());
+}
+
+TotemCounter::TotemCounter()
+    : IconCounter("TotemCounter", L"Totem Counter", L"Shows how many totems you have, counting your offhand.",
+                  "totem_of_undying", "textures/items/totem", L"totems") {}
 
 BetterHunger::BetterHunger()
     : TextModule("BetterHunger", L"Better Hunger Bar", L"Shows hunger, saturation and what held food restores.", HUD) {
@@ -204,6 +255,9 @@ BedwarsResources::BedwarsResources()
     addSetting("diamond", L"Diamonds", L"", diamond);
     addSetting("emerald", L"Emeralds", L"", emerald);
     addSetting("hideEmpty", L"Hide when you have none", L"", hideEmpty);
+    direction.addEntry(EnumEntry { 0, std::wstring(L"Vertical") });
+    direction.addEntry(EnumEntry { 1, std::wstring(L"Horizontal") });
+    addEnumSetting("direction", L"Direction", L"", direction);
     addSetting("textColor", L"Text color", L"", textColor);
 }
 
@@ -221,7 +275,8 @@ void BedwarsResources::render(DrawUtil& generic, bool, bool inEditor) {
                          { diamond, "diamond", "textures/items/diamond" },
                          { emerald, "emerald", "textures/items/emerald" } };
 
-    float y = 0.f;
+    const bool across = direction.getSelectedKey() == 1;
+    Vec2 at { 0.f, 0.f };
     for (auto& row : rows) {
         if (!std::get<BoolValue>(row.setting)) continue;
         const int n = countOf(row.id);
@@ -229,43 +284,77 @@ void BedwarsResources::render(DrawUtil& generic, bool, bool inEditor) {
 
         SDK::TexturePtr texture {};
         dc.renderCtx->getTexture(&texture, SDK::ResourceLocation(row.texture, 0), false);
-        dc.drawImage(texture, { 0.f, y }, { 40.f, 40.f }, d2d::Colors::WHITE);
-        dc.drawText({ 46.f, y, 140.f, y + 40.f }, std::to_wstring(n), std::get<ColorValue>(textColor).getMainColor(),
-                    Renderer::FontSelection::PrimaryRegular, 28.f, DWRITE_TEXT_ALIGNMENT_LEADING,
-                    DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-        y += 42.f;
+        dc.drawImage(texture, at, { 40.f, 40.f }, d2d::Colors::WHITE);
+        dc.drawText({ at.x + 46.f, at.y, at.x + 140.f, at.y + 40.f }, std::to_wstring(n),
+                    std::get<ColorValue>(textColor).getMainColor(), Renderer::FontSelection::PrimaryRegular, 28.f,
+                    DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+        (across ? at.x : at.y) += across ? 112.f : 42.f;
     }
-    rect.right = rect.left + 120.f;
-    rect.bottom = rect.top + std::max(y, 40.f);
+    rect.right = rect.left + (across ? std::max(at.x, 112.f) : 120.f);
+    rect.bottom = rect.top + (across ? 40.f : std::max(at.y, 40.f));
 }
 
 InventoryHUD::InventoryHUD()
     : HUDModule("InventoryHUD", L"Inventory HUD", L"Shows your inventory on screen.", HUD) {
-    addSetting("background", L"Background", L"", background);
-    addSetting("bgColor", L"Background color", L"", bgColor, "background"_istrue);
+    look.addEntry(EnumEntry { 0, std::wstring(L"Minecraft slots") });
+    look.addEntry(EnumEntry { 1, std::wstring(L"Dark slots") });
+    look.addEntry(EnumEntry { 2, std::wstring(L"Plain box") });
+    look.addEntry(EnumEntry { 3, std::wstring(L"No background") });
+    addEnumSetting("look", L"Background", L"", look);
+    direction.addEntry(EnumEntry { 0, std::wstring(L"Horizontal") });
+    direction.addEntry(EnumEntry { 1, std::wstring(L"Vertical") });
+    addEnumSetting("direction", L"Direction", L"", direction);
+    addSliderSetting("opacity", L"Slot opacity %", L"", opacity, FloatValue(10.f), FloatValue(100.f), FloatValue(5.f));
+    addSetting("bgColor", L"Plain box color", L"", bgColor);
 }
 
 void InventoryHUD::render(DrawUtil& generic, bool, bool) {
-    constexpr float cell = 50.f;
+    constexpr float cell = 54.f;
     constexpr float pad = 6.f;
-    rect.right = rect.left + cell * 9.f + pad * 2.f;
-    rect.bottom = rect.top + cell * 3.f + pad * 2.f;
+    const bool tall = direction.getSelectedKey() == 1;
+    const int columns = tall ? 3 : 9;
+    const float width = cell * static_cast<float>(columns) + pad * 2.f;
+    const float height = cell * static_cast<float>(27 / columns) + pad * 2.f;
+    rect.right = rect.left + width;
+    rect.bottom = rect.top + height;
 
     auto* inv = inventory();
     if (!generic.isMinecraft() || !inv) return;
     auto& dc = reinterpret_cast<MCDrawUtil&>(generic);
 
-    if (std::get<BoolValue>(background)) {
-        dc.fillRectangle({ 0.f, 0.f, cell * 9.f + pad * 2.f, cell * 3.f + pad * 2.f },
-                         std::get<ColorValue>(bgColor).getMainColor());
-        dc.flush();
-    }
+    auto corner = [&](int i) {
+        // Tall mode keeps each inventory row together as a column
+        const int col = tall ? i / 9 : i % 9;
+        const int row = tall ? i % 9 : i / 9;
+        return Vec2 { pad + static_cast<float>(col) * cell, pad + static_cast<float>(row) * cell };
+    };
 
-    for (int i = 9; i < 36; i++) {
-        auto* stack = inv->getItem(i);
+    const int style = look.getSelectedKey();
+    const float alpha = std::get<FloatValue>(opacity).value / 100.f;
+    if (style == 2) {
+        dc.fillRectangle({ 0.f, 0.f, width, height }, std::get<ColorValue>(bgColor).getMainColor());
+    } else if (style < 2) {
+        const bool dark = style == 1;
+        const auto gray = [&](float light, float darkValue) {
+            const float v = dark ? darkValue : light;
+            return d2d::Color(v, v, v, alpha);
+        };
+        dc.fillRectangle({ 0.f, 0.f, width, height }, gray(0.776f, 0.10f));
+        for (int i = 0; i < 27; i++) {
+            const auto at = corner(i);
+            // Shadow on the top and left, light on the bottom and right, like a real slot
+            dc.fillRectangle({ at.x, at.y, at.x + cell, at.y + cell }, gray(1.f, 0.30f));
+            dc.fillRectangle({ at.x, at.y, at.x + cell - 3.f, at.y + cell - 3.f }, gray(0.216f, 0.04f));
+            dc.fillRectangle({ at.x + 3.f, at.y + 3.f, at.x + cell - 3.f, at.y + cell - 3.f }, gray(0.545f, 0.16f));
+        }
+    }
+    dc.flush();
+
+    for (int i = 0; i < 27; i++) {
+        auto* stack = inv->getItem(i + 9);
         if (!itemOf(stack)) continue;
-        const Vec2 pos { pad + static_cast<float>((i - 9) % 9) * cell, pad + static_cast<float>((i - 9) / 9) * cell };
-        const auto rc = dc.drawItem(stack, pos, 1.f, 1.f);
+        const auto at = corner(i);
+        const auto rc = dc.drawItem(stack, { at.x + 3.f, at.y + 3.f }, 1.f, 1.f);
         if (stack->itemCount > 1) {
             dc.drawText(rc, std::to_wstring(stack->itemCount), d2d::Colors::WHITE,
                         Renderer::FontSelection::PrimaryRegular, 22.f, DWRITE_TEXT_ALIGNMENT_TRAILING,
@@ -610,4 +699,199 @@ void BetterThirdPerson::onPerspective(Event& evG) {
 
 void BetterThirdPerson::onRenderLevel(Event& evG) {
     if (thirdPerson) scaleFov(reinterpret_cast<RenderLevelEvent&>(evG), std::get<FloatValue>(amount).value / 100.f);
+}
+
+TimeChanger::TimeChanger()
+    : Module("TimeChanger", L"Time Changer", L"Changes the time of day that you see. Nobody else sees it.", GAME) {
+    for (auto* name : { L"Pick an hour", L"Sunrise", L"Noon", L"Sunset", L"Midnight" })
+        preset.addEntry(EnumEntry { 0, std::wstring(name) });
+    addEnumSetting("preset", L"Time", L"", preset);
+    addSliderSetting("hour", L"Hour (0 to 24)", L"", hour, FloatValue(0.f), FloatValue(24.f), FloatValue(0.25f),
+                     Setting::Condition("preset", Setting::Condition::EQUALS, { 0 }));
+    listen<GetTimeEvent>((EventListenerFunc)&TimeChanger::onTime);
+}
+
+void TimeChanger::onTime(Event& evG) {
+    constexpr float presets[] = { 0.f, 6.f, 12.f, 18.f, 0.f };
+    const int p = preset.getSelectedKey();
+    const float h = p > 0 && p < 5 ? presets[p] : std::get<FloatValue>(hour).value;
+    // The game uses 0 for noon and 0.5 for midnight
+    reinterpret_cast<GetTimeEvent&>(evG).setTime(std::fmod((h - 12.f) / 24.f + 1.f, 1.f));
+}
+
+WeatherChanger::WeatherChanger()
+    : Module("WeatherChanger", L"Weather Changer", L"Changes the weather that you see. Nobody else sees it.", GAME) {
+    for (auto* name : { L"Clear", L"Rain or snow", L"Thunderstorm" })
+        kind.addEntry(EnumEntry { 0, std::wstring(name) });
+    std::get<EnumValue>(*kind.getValue()).val = 1;
+    addEnumSetting("kind", L"Weather", L"", kind);
+    addSliderSetting("intensity", L"Intensity %", L"", intensity, FloatValue(5.f), FloatValue(100.f), FloatValue(5.f),
+                     Setting::Condition("kind", Setting::Condition::NOT, { 0 }));
+    listen<WeatherEvent>((EventListenerFunc)&WeatherChanger::onWeather);
+}
+
+void WeatherChanger::onWeather(Event& evG) {
+    const int k = kind.getSelectedKey();
+    const float level = k ? std::get<FloatValue>(intensity).value / 100.f : 0.f;
+    reinterpret_cast<WeatherEvent&>(evG).setLevels(level, k == 2 ? level : 0.f);
+}
+
+DoubleClickPrevent::DoubleClickPrevent()
+    : Module("DoubleClickPrevent", L"Double Click Prevent",
+             L"Throws away clicks that come too fast after the last one, so a worn mouse or drag clicking does not "
+             L"send extra clicks.",
+             GAME, nokeybind) {
+    addSliderSetting("gap", L"Smallest gap (ms)", L"", gap, FloatValue(20.f), FloatValue(120.f), FloatValue(5.f));
+    addSetting("left", L"Left click", L"", left);
+    addSetting("right", L"Right click", L"", right);
+    listen<ClickEvent>((EventListenerFunc)&DoubleClickPrevent::onClick, false, 100);
+}
+
+void DoubleClickPrevent::onClick(Event& evG) {
+    auto& ev = reinterpret_cast<ClickEvent&>(evG);
+    const int b = ev.getMouseButton();
+    if (b != 1 && b != 2) return;
+    const auto i = static_cast<size_t>(b);
+
+    if (!ev.isDown()) {
+        // The release of a click that was thrown away has to go too
+        if (dropped[i]) ev.setCancelled(true);
+        dropped[i] = false;
+        return;
+    }
+    dropped[i] = false;
+    if (!std::get<BoolValue>(b == 1 ? left : right)) return;
+    auto* client = SDK::ClientInstance::get();
+    if (!client || !client->minecraftGame || !client->minecraftGame->isCursorGrabbed()) return;
+
+    const auto now = Clock::now();
+    if (now - last[i] < std::chrono::duration<float, std::milli>(std::get<FloatValue>(gap).value)) {
+        dropped[i] = true;
+        ev.setCancelled(true);
+        return;
+    }
+    last[i] = now;
+}
+
+namespace {
+    void setBlockPose(float value) {
+        auto* p = player();
+        if (!p || !Signatures::MolangVariable__findOrAddVariableIndex.result ||
+            !Signatures::MolangVariableMap__getOrAddMolangVariable.result)
+            return;
+        static const std::string name = "variable.cherno_block";
+        p->molangVariableMap.setMolangVariable(util::fnv1a_64(name), name.c_str(), value);
+    }
+}
+
+SwordBlock::SwordBlock()
+    : Module("SwordBlock", L"1.8 Sword Block",
+             L"Holds your sword in the old blocking pose while you hold right click. Only looks different: it does not "
+             L"block damage. Needs the Swing Animations pack.",
+             GAME) {
+    listen<UpdateEvent>((EventListenerFunc)&SwordBlock::onUpdate);
+}
+
+void SwordBlock::onDisable() {
+    if (amount != 0.f) setBlockPose(0.f);
+    amount = 0.f;
+}
+
+void SwordBlock::onUpdate(Event&) {
+    auto* client = SDK::ClientInstance::get();
+    auto* item = itemOf(heldStack());
+    const bool block = item && item->id.getString().ends_with("_sword") && client->minecraftGame &&
+                       client->minecraftGame->isCursorGrabbed() && (GetAsyncKeyState(VK_RBUTTON) & 0x8000);
+    const float before = amount;
+    amount += ((block ? 1.f : 0.f) - amount) * 0.45f;
+    if (std::abs(amount - (block ? 1.f : 0.f)) < 0.01f) amount = block ? 1.f : 0.f;
+    if (amount != before || amount > 0.f) setBlockPose(amount);
+}
+
+ShulkerPreview::ShulkerPreview()
+    : TextModule("ShulkerPreview", L"Shulker Preview", L"Lists what is inside the shulker box you are holding.", HUD) {
+    addSliderSetting("maxLines", L"Most lines to show", L"", maxLines, FloatValue(3.f), FloatValue(27.f),
+                     FloatValue(1.f));
+    listen<TickEvent>((EventListenerFunc)&ShulkerPreview::onTick);
+}
+
+void ShulkerPreview::onTick(Event&) {
+    auto* stack = heldStack();
+    auto* item = itemOf(stack);
+    const bool box = item && item->id.getString().ends_with("shulker_box");
+    const int slot = box ? player()->supplies->selectedSlot : -1;
+    void* tag = box ? stack->tag.get() : nullptr;
+    // Reading the box is slow, so only do it when it changes, or once a second
+    if (slot == lastSlot && tag == lastTag && ++ticks < 20) return;
+    ticks = 0;
+    lastSlot = slot;
+    lastTag = tag;
+
+    std::wstring out;
+    if (box) {
+        std::vector<std::pair<std::string, int>> found;
+        constexpr uint8_t compoundId = 10;
+        if (tag && stack->tag->getId() == compoundId) {
+            SDK::BasicPrintStream stream {};
+            stack->tag->print("", stream);
+
+            // The dump has one value per line, with braces around each item
+            struct Frame {
+                std::string name;
+                int count = 0;
+            };
+            std::vector<Frame> frames(1);
+            std::istringstream lines(stream.mStr);
+            for (std::string line; std::getline(lines, line);) {
+                const auto last = line.find_last_not_of(" \r\t");
+                if (last == std::string::npos) continue;
+                line.resize(last + 1);
+                if (line.back() == '{') {
+                    frames.emplace_back();
+                    continue;
+                }
+                if (line.back() == '}') {
+                    if (frames.size() > 1) {
+                        const auto f = frames.back();
+                        frames.pop_back();
+                        if (!f.name.empty() && f.count > 0) found.emplace_back(f.name, f.count);
+                    }
+                    continue;
+                }
+                if (const auto at = line.find("minecraft:"); at != std::string::npos) {
+                    auto name = line.substr(at + 10);
+                    name = name.substr(0, name.find_first_of("\"' ,"));
+                    if (frames.back().name.empty()) frames.back().name = name;
+                } else if (line.find("Count") != std::string::npos) {
+                    const auto digit = line.find_last_not_of("0123456789");
+                    if (digit != std::string::npos && digit + 1 < line.size() && line.size() - digit < 5)
+                        frames.back().count = std::stoi(line.substr(digit + 1));
+                }
+            }
+        }
+        std::vector<std::pair<std::string, int>> total;
+        for (auto& [name, n] : found) {
+            auto it = std::find_if(total.begin(), total.end(), [&](auto const& t) {
+                return t.first == name;
+            });
+            if (it == total.end())
+                total.emplace_back(name, n);
+            else
+                it->second += n;
+        }
+        const auto most = static_cast<size_t>(std::get<FloatValue>(maxLines).value);
+        for (size_t i = 0; i < total.size() && i < most; i++)
+            out += (i ? L"\n" : L"") + std::to_wstring(total[i].second) + L"x " + pretty(total[i].first);
+        if (total.size() > most) out += L"\nand " + std::to_wstring(total.size() - most) + L" more";
+        if (total.empty()) out = L"Nothing found inside";
+    }
+    std::lock_guard guard(lock);
+    current = std::move(out);
+}
+
+std::wstringstream ShulkerPreview::text(bool, bool inEditor) {
+    std::wstringstream out;
+    std::lock_guard guard(lock);
+    out << (current.empty() && inEditor ? L"Shulker box" : current);
+    return out;
 }

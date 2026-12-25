@@ -23,6 +23,11 @@ Zoom::Zoom()
     addSliderSetting("animationSpeed", LocalizeString::get("client.module.zoom.animationSpeed.name"),
                      LocalizeString::get("client.module.zoom.animationSpeed.desc"), animSpeed, FloatValue(1.f),
                      FloatValue(5.f), FloatValue(1.f), "animation"_istrue);
+    addSetting("scrollZoom", L"Scroll to zoom", L"Use your scroll wheel while zooming to go deeper or back out", scrollZoom);
+    addSliderSetting("scrollStep", L"Scroll strength %", L"", scrollStep, FloatValue(5.f), FloatValue(100.f),
+                     FloatValue(5.f), "scrollZoom"_istrue);
+    addSliderSetting("maxZoom", L"Deepest zoom", L"", maxZoom, FloatValue(20.f), FloatValue(300.f), FloatValue(10.f),
+                     "scrollZoom"_istrue);
     addSetting("cinematic", LocalizeString::get("client.module.zoom.cinematic.name"),
                LocalizeString::get("client.module.zoom.cinematic.desc"), this->cinematicCam);
     addSetting("hideHand", LocalizeString::get("client.module.zoom.hideHand.name"),
@@ -40,9 +45,10 @@ Zoom::Zoom()
 
 void Zoom::onRenderLevel(Event& evGeneric) {
     auto& ev = reinterpret_cast<RenderLevelEvent&>(evGeneric);
-    if (!shouldZoom) zoomModifier = 0.f;
+    if (!shouldZoom) zoomModifier = 1.f;
 
-    modifyTo = std::clamp(shouldZoom ? std::get<FloatValue>(modifier).value + zoomModifier : 1.f, 1.f, 60.f);
+    const float deepest = std::max(std::get<FloatValue>(maxZoom).value, 1.f);
+    modifyTo = std::clamp(shouldZoom ? std::get<FloatValue>(modifier).value * zoomModifier : 1.f, 1.f, deepest);
 
     // partial ticks
     float alpha = Latite::getRenderer().getDeltaTime();
@@ -80,9 +86,12 @@ void Zoom::onKeyUpdate(Event& evGeneric) {
 void Zoom::onClickUpdate(Event& evGeneric) {
     auto& ev = reinterpret_cast<ClickEvent&>(evGeneric);
 
-    if (ev.getMouseButton() == 4 /* scroll */ && this->shouldZoom) {
-        // later half of this line clamps scrolling
-        zoomModifier += static_cast<float>(ev.getWheelDelta()) < 0 ? -1 : 1;
+    if (ev.getMouseButton() == 4 /* scroll */ && this->shouldZoom &&
+        std::get<BoolValue>(scrollZoom)) {
+        const float step = 1.f + std::get<FloatValue>(scrollStep).value / 100.f;
+        const float base = std::max(std::get<FloatValue>(modifier).value, 1.f);
+        zoomModifier *= ev.getWheelDelta() < 0 ? 1.f / step : step;
+        zoomModifier = std::clamp(zoomModifier, 1.f / base, std::max(std::get<FloatValue>(maxZoom).value / base, 1.f));
         ev.setCancelled(true);
     }
 }
@@ -104,6 +113,6 @@ void Zoom::onHideHand(Event& evG) {
 void Zoom::onSensitivity(Event& evG) {
     auto& ev = reinterpret_cast<SensitivityEvent&>(evG);
     if (shouldZoom && std::get<BoolValue>(this->dpiAdjust)) {
-        ev.getValue() = std::min(ev.getValue(), ev.getValue() * (2 / std::get<FloatValue>(modifier)));
+        ev.getValue() = std::min(ev.getValue(), ev.getValue() * (2.f / std::max(modifyTo, 1.f)));
     }
 }

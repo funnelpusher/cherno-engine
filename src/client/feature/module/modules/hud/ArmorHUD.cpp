@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "ArmorHUD.h"
+#include "mc/common/entity/component/ActorEquipmentComponent.h"
 
 ArmorHUD::ArmorHUD()
     : HUDModule("ArmorHUD", LocalizeString::get("client.hudmodule.armorHud.name"),
@@ -8,6 +9,8 @@ ArmorHUD::ArmorHUD()
     mode.addEntry(EnumEntry { mode_horizontal, LocalizeString::get("client.hudmodule.armorHud.modeHorizontal.name") });
     addEnumSetting("mode", LocalizeString::get("client.hudmodule.armorHud.mode.name"),
                    LocalizeString::get("client.hudmodule.armorHud.mode.desc"), mode);
+    addSetting("mainhand", L"Show held item", L"", showMainhand);
+    addSetting("offhand", L"Show offhand item", L"", showOffhand);
     addSetting("durability", LocalizeString::get("client.hudmodule.armorHud.durability.name"),
                LocalizeString::get("client.hudmodule.armorHud.durability.desc"), showDamage);
     addSetting("percent", LocalizeString::get("client.hudmodule.armorHud.percent.name"),
@@ -34,8 +37,12 @@ void ArmorHUD::render(DrawUtil& ctxGeneric, bool isDefault, bool inEditor) {
     std::array<SDK::ItemStack*, 6> items = {};
     // mainhand, offhand, boot, leggings, chestplate, helmet
 
-    if (auto sl = plr->supplies->inventory->getItem(plr->supplies->selectedSlot)) {
-        items[0] = sl;
+    if (std::get<BoolValue>(showMainhand)) {
+        items[0] = plr->supplies->inventory->getItem(plr->supplies->selectedSlot);
+    }
+    if (std::get<BoolValue>(showOffhand)) {
+        auto* gear = plr->tryGetComponent<SDK::ActorEquipmentComponent>();
+        if (gear && gear->handContainer) items[1] = gear->handContainer->getItem(1);
     }
     // if (auto off = plr->getEquippedTotem()) {
     //	items[1] = off;
@@ -148,13 +155,23 @@ void ArmorHUD::render(DrawUtil& ctxGeneric, bool isDefault, bool inEditor) {
             if (item && item->item) {
                 Vec2 renderPos = pos;
                 renderPos.x += (itemSize * add);
-                drawItem(dc, renderPos, item, 1.f);
+                auto rc = drawItem(dc, renderPos, item, 1.f);
+                const int mdmg = (*item->item)->getMaxDamage();
+                if (std::get<BoolValue>(showDamage) && mdmg > 0) {
+                    const int left = mdmg - item->getDamageValue();
+                    const auto txt = std::get<BoolValue>(percentage) ? std::to_wstring(left * 100 / mdmg) + L'%'
+                                                                     : std::to_wstring(left);
+                    dc.drawText({ rc.left, rc.bottom, rc.right, rc.bottom + 22.f }, txt,
+                                std::get<ColorValue>(txtColor).getMainColor(),
+                                Renderer::FontSelection::PrimaryRegular, 18.f, DWRITE_TEXT_ALIGNMENT_CENTER,
+                                DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+                }
                 numItems++;
                 add++;
             }
         }
         rect.right = rect.left + (itemSize * std::max(1.f, static_cast<float>(numItems)));
-        rect.bottom = rect.top + itemSize;
+        rect.bottom = rect.top + itemSize + (std::get<BoolValue>(showDamage) ? 22.f : 0.f);
     }
 
     if (itemSize == 0) {

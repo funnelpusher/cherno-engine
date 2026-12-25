@@ -32,7 +32,10 @@ private:
     ValueType dpiAdjust = BoolValue(true);
     EnumData activationMode;
 
-    float zoomModifier = 0.f;
+    float zoomModifier = 1.f;
+    ValueType scrollZoom = BoolValue(true);
+    ValueType scrollStep = FloatValue(20.f);
+    ValueType maxZoom = FloatValue(120.f);
     float activeModifier = 1.f;
     float modifyTo = 1.f;
     bool shouldZoom = false;

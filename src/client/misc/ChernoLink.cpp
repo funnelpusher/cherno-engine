@@ -157,6 +157,7 @@ void ChernoLink::run() {
             outbox.clear();
         }
         stateWanted = true;
+        sentView = -1;
 
         std::string pending;
         char buffer[4096];
@@ -312,6 +313,14 @@ void ChernoLink::update() {
         } catch (std::exception const& e) {
             Logger::Warn("Cherno menu message failed: {}", e.what());
         }
+    }
+
+    // 0 first person, 1 behind, 2 in front, plus 10 while a menu is open
+    auto* client = SDK::ClientInstance::get();
+    const bool inMenu = !client || !client->minecraftGame || !client->minecraftGame->isCursorGrabbed();
+    const int view = currentView + (inMenu ? 10 : 0);
+    if (view != sentView.exchange(view)) {
+        send(json { { "t", "view" }, { "v", view % 10 }, { "menu", inMenu } }.dump());
     }
 
     const auto now = GetTickCount64();
