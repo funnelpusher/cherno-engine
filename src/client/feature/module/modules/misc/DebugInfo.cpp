@@ -21,7 +21,7 @@ DebugInfo::DebugInfo()
 
 namespace {
     std::string getMinecraftVersion() {
-        return std::format("Cherno Engine (Latite {}), Minecraft {}", Latite::get().version, Latite::get().gameVersion);
+        return std::format("Jewz Engine (Latite {}), Minecraft {}", Latite::get().version, Latite::get().gameVersion);
     }
     std::string getFPS() {
         return std::format("FPS: {}", Latite::get().getTimings().getFPS());

@@ -199,8 +199,8 @@ DWORD __stdcall startThreadImpl(HINSTANCE dll) {
         // SDK::internalVers = vers;
     } else {
         std::stringstream ss;
-        ss << "Cherno Engine does not support your version: " << Latite::get().gameVersion
-           << ". Cherno Engine only supports the following versions:\n\n";
+        ss << "Jewz Engine does not support your version: " << Latite::get().gameVersion
+           << ". Jewz Engine only supports the following versions:\n\n";
 
         for (const auto key : Latite::supportedMinecraftVersions) {
             ss << key << "\n";
@@ -569,11 +569,11 @@ void Latite::threadsafeInit() {
     std::string vstr(this->version);
 
 #if defined(LATITE_NIGHTLY)
-    auto ws = util::StrToWStr("Cherno Engine [NIGHTLY] " + gameVersion + " " + vstr + "/" + getBuildTimestamp());
+    auto ws = util::StrToWStr("Jewz Engine [NIGHTLY] " + gameVersion + " " + vstr + "/" + getBuildTimestamp());
 #elif defined(LATITE_DEBUG)
-    auto ws = util::StrToWStr("Cherno Engine [DEBUG] " + gameVersion + " " + vstr + "/" + getBuildTimestamp());
+    auto ws = util::StrToWStr("Jewz Engine [DEBUG] " + gameVersion + " " + vstr + "/" + getBuildTimestamp());
 #else
-    auto ws = util::StrToWStr("Cherno Engine " + vstr);
+    auto ws = util::StrToWStr("Jewz Engine " + vstr);
 #endif
 
     SetWindowTextW(SDK::GameCore::get()->hwnd, ws.c_str());
@@ -586,7 +586,7 @@ void Latite::threadsafeInit() {
 
     Latite::getCommandManager().prefix = Latite::get().getCommandPrefix();
     Latite::getNotifications().push(LocalizeString::get("client.intro.welcome"));
-    Latite::getNotifications().push(L"Open your Cherno menu to change mods.");
+    Latite::getNotifications().push(L"Open your Jewz menu to change mods.");
     ChernoLink::get().start();
 }
 
