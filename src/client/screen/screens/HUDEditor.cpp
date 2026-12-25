@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "HUDEditor.h"
+#include "client/misc/ChernoLink.h"
 #include "client/event/events/RenderOverlayEvent.h"
 #include "client/event/events/RenderLayerEvent.h"
 #include "client/event/events/ClickEvent.h"
@@ -22,7 +23,7 @@
 
 HUDEditor::HUDEditor()
     : dragMod(nullptr) {
-    this->key = Latite::get().getMenuKey();
+    this->key = KeyValue(0);
 
     Eventing::get().listen<RenderOverlayEvent>(this, (EventListenerFunc)&HUDEditor::onRender, 2, true);
     Eventing::get().listen<RenderLayerEvent>(this, (EventListenerFunc)&HUDEditor::onRenderLayer, 1, true);
@@ -87,7 +88,7 @@ void HUDEditor::onRender(Event& ev) {
             bool state = shouldSelect(btnRect, cursorPos);
             if (state && justClicked[0]) {
                 Latite::getScreenManager().exitCurrentScreen();
-                Latite::getScreenManager().showScreen<ClickGUI>();
+                ChernoLink::get().openMenu();
                 playClickSound();
             }
 
@@ -95,7 +96,7 @@ void HUDEditor::onRender(Event& ev) {
             dc.fillRoundedRectangle(btnRect, col, 20.f);
             dc.drawRoundedRectangle(btnRect, outlineCol, 20.f, 2.f, DrawUtil::OutlinePosition::Outside);
 
-            dc.drawText(btnRect, LocalizeString::get("client.ui.hudEditor.modSettings.name"),
+            dc.drawText(btnRect, std::wstring(L"Cherno Menu"),
                         d2d::Color(0.9f, 0.9f, 0.9f, 1.f), Renderer::FontSelection::PrimaryRegular, 20.f,
                         DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
         }
@@ -137,9 +138,8 @@ void HUDEditor::onClick(Event& evGeneric) {
         } else if (ev.getMouseButton() == 3) {
             hudMod->setEnabled(false);
         } else if (ev.getMouseButton() == 2) {
-            Latite::getScreenManager().get<ClickGUI>().jumpToModule(hudMod->name());
-            close();
-            Latite::getScreenManager().showScreen<ClickGUI>(true);
+            Latite::getScreenManager().exitCurrentScreen();
+            ChernoLink::get().openMenu(hudMod->name());
         } else {
             ev.setCancelled(false);
         }

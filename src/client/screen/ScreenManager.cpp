@@ -49,7 +49,7 @@ void ScreenManager::onKey(KeyUpdateEvent& ev) {
 
     std::optional<std::reference_wrapper<Screen>> associatedScreen;
     this->forEach([&](Screen& s) {
-        if (s.key == ev.getKey()) associatedScreen = s;
+        if (s.key != 0 && s.key == ev.getKey()) associatedScreen = s;
     });
 
     if (associatedScreen && ev.isDown() && (!ev.inUI() || getActiveScreen())) {

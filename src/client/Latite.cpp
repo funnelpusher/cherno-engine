@@ -4,6 +4,7 @@
 #include <cstdint>
 
 #include "Latite.h"
+#include "client/misc/ChernoLink.h"
 #include "BuildTimestamp.h"
 #include "localization/LocalizeString.h"
 
@@ -198,7 +199,7 @@ DWORD __stdcall startThreadImpl(HINSTANCE dll) {
         // SDK::internalVers = vers;
     } else {
         std::stringstream ss;
-        ss << "Latite Client does not support your version: " << Latite::get().gameVersion
+        ss << "Cherno Engine does not support your version: " << Latite::get().gameVersion
            << ". Cherno Engine only supports the following versions:\n\n";
 
         for (const auto key : Latite::supportedMinecraftVersions) {
@@ -585,9 +586,8 @@ void Latite::threadsafeInit() {
 
     Latite::getCommandManager().prefix = Latite::get().getCommandPrefix();
     Latite::getNotifications().push(LocalizeString::get("client.intro.welcome"));
-    Latite::getNotifications().push(
-        util::FormatWString(LocalizeString::get("client.intro.menubutton"),
-                            { util::StrToWStr(util::KeyToString(Latite::get().getMenuKey().value)) }));
+    Latite::getNotifications().push(L"Open your Cherno menu to change mods.");
+    ChernoLink::get().start();
 }
 
 static void setModuleBlocked(std::string_view moduleName, bool shouldBlock) {
@@ -659,7 +659,8 @@ void Latite::initSettings() {
                                              LocalizeString::get("client.settings.menuKey.desc"));
         set->value = &this->menuKey;
         set->callback = [this](Setting& set) {
-            Latite::getScreenManager().get<HUDEditor>().key = this->getMenuKey();
+            // The Cherno launcher is the menu, so no key opens one in here.
+            (void)set;
         };
         this->getSettings().addSetting(set);
     }
@@ -902,6 +903,7 @@ void Latite::onUpdate(Event& evGeneric) {
 
     if (this->shouldEject.load(std::memory_order_acquire)) {
         if (!this->mainThreadEjectCleanupComplete.load(std::memory_order_acquire)) {
+            ChernoLink::get().stop();
             Latite::getScreenManager().shutdownForEject();
             Latite::getConfigManager().saveCurrentConfig();
             Latite::getModuleManager().shutdownForEject();
@@ -942,6 +944,7 @@ void Latite::onUpdate(Event& evGeneric) {
         threadsafeInit();
         hasInit = true;
     }
+    ChernoLink::get().update();
     controllerInput.update();
     getKeyboard().findTextInput();
     Latite::getPluginManager().runScriptingOperations();

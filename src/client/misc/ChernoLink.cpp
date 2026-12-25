@@ -1,0 +1,306 @@
+#include "pch.h"
+#include "ChernoLink.h"
+
+#include <cmath>
+
+#include "client/config/ConfigManager.h"
+#include "client/feature/module/Module.h"
+#include "client/feature/module/ModuleManager.h"
+#include "client/screen/ScreenManager.h"
+#include "client/screen/screens/HUDEditor.h"
+
+using nlohmann::json;
+
+namespace {
+    constexpr auto pipeName = L"\\\\.\\pipe\\cherno-engine";
+    constexpr std::size_t maxLine = 1 << 20;
+
+    float number(ValueType& v, float fallback) {
+        if (auto* f = std::get_if<FloatValue>(&v)) return f->value;
+        if (auto* i = std::get_if<IntValue>(&v)) return static_cast<float>(i->value);
+        return fallback;
+    }
+
+    // Returns false for kinds the menu does not show, such as positions.
+    bool describe(Setting& set, json& out) {
+        if (set.action) {
+            out["type"] = "action";
+            return true;
+        }
+        if (!set.value) return false;
+
+        if (set.enumData) {
+            out["type"] = "enum";
+            out["v"] = set.enumData->getSelectedKey();
+            auto opts = json::array();
+            for (auto& entry : *set.enumData->getEntries()) {
+                opts.push_back(util::WStrToStr(entry.name()));
+            }
+            out["opts"] = opts;
+            return true;
+        }
+        if (auto* b = std::get_if<BoolValue>(set.value)) {
+            out["type"] = "bool";
+            out["v"] = b->value;
+            return true;
+        }
+        if (std::holds_alternative<FloatValue>(*set.value) || std::holds_alternative<IntValue>(*set.value)) {
+            out["type"] = "number";
+            out["v"] = number(*set.value, 0.f);
+            out["min"] = number(set.min, 0.f);
+            out["max"] = number(set.max, 1.f);
+            out["step"] = number(set.interval, 1.f);
+            return true;
+        }
+        if (auto* k = std::get_if<KeyValue>(set.value)) {
+            out["type"] = "key";
+            out["v"] = k->value;
+            return true;
+        }
+        if (auto* t = std::get_if<TextValue>(set.value)) {
+            out["type"] = "text";
+            out["v"] = util::WStrToStr(t->str);
+            return true;
+        }
+        if (auto* c = std::get_if<ColorValue>(set.value)) {
+            out["type"] = "color";
+            out["v"] = { { "r", c->color1.r }, { "g", c->color1.g }, { "b", c->color1.b }, { "a", c->color1.a },
+                         { "rgb", c->isRGB } };
+            return true;
+        }
+        return false;
+    }
+
+    bool apply(Setting& set, json const& v) {
+        if (set.action) {
+            (*set.action)();
+            return true;
+        }
+        if (!set.value) return false;
+
+        if (set.enumData) {
+            if (!v.is_number_integer()) return false;
+            const int i = v.get<int>();
+            if (i < 0 || i >= static_cast<int>(set.enumData->getEntries()->size())) return false;
+            std::get<EnumValue>(*set.value).val = i;
+        } else if (auto* b = std::get_if<BoolValue>(set.value)) {
+            if (!v.is_boolean()) return false;
+            b->value = v.get<bool>();
+        } else if (std::holds_alternative<FloatValue>(*set.value) || std::holds_alternative<IntValue>(*set.value)) {
+            if (!v.is_number()) return false;
+            float f = v.get<float>();
+            if (!std::isfinite(f)) return false;
+            const float lo = number(set.min, f);
+            const float hi = number(set.max, f);
+            if (lo < hi) f = std::clamp(f, lo, hi);
+            if (auto* fl = std::get_if<FloatValue>(set.value)) {
+                fl->value = f;
+            } else {
+                std::get<IntValue>(*set.value).value = static_cast<int>(std::lround(f));
+            }
+        } else if (auto* k = std::get_if<KeyValue>(set.value)) {
+            if (!v.is_number_integer()) return false;
+            const int i = v.get<int>();
+            if (i < 0 || i > 255) return false;
+            k->value = i;
+        } else if (auto* t = std::get_if<TextValue>(set.value)) {
+            if (!v.is_string()) return false;
+            t->str = util::StrToWStr(v.get<std::string>().substr(0, 400));
+        } else if (auto* c = std::get_if<ColorValue>(set.value)) {
+            if (!v.is_object()) return false;
+            c->color1.r = std::clamp(v.value("r", c->color1.r), 0.f, 1.f);
+            c->color1.g = std::clamp(v.value("g", c->color1.g), 0.f, 1.f);
+            c->color1.b = std::clamp(v.value("b", c->color1.b), 0.f, 1.f);
+            c->color1.a = std::clamp(v.value("a", c->color1.a), 0.f, 1.f);
+            c->isRGB = v.value("rgb", c->isRGB);
+            c->isChroma = false;
+        } else {
+            return false;
+        }
+
+        set.update();
+        set.userUpdate();
+        return true;
+    }
+}
+
+ChernoLink& ChernoLink::get() {
+    static ChernoLink link;
+    return link;
+}
+
+void ChernoLink::start() {
+    if (running.exchange(true)) return;
+    thread = std::thread([this] {
+        run();
+    });
+}
+
+void ChernoLink::stop() {
+    if (!running.exchange(false)) return;
+    if (thread.joinable()) thread.join();
+}
+
+void ChernoLink::run() {
+    while (running) {
+        HANDLE pipe = CreateFileW(pipeName, GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
+                                  SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, nullptr);
+        if (pipe == INVALID_HANDLE_VALUE) {
+            for (int i = 0; i < 20 && running; i++)
+                Sleep(50);
+            continue;
+        }
+
+        {
+            std::lock_guard guard(lock);
+            outbox.clear();
+        }
+        stateWanted = true;
+
+        std::string pending;
+        char buffer[4096];
+        bool ok = true;
+
+        while (running && ok) {
+            DWORD available = 0;
+            if (!PeekNamedPipe(pipe, nullptr, 0, nullptr, &available, nullptr)) break;
+
+            if (available) {
+                DWORD got = 0;
+                const DWORD want = available < sizeof(buffer) ? available : static_cast<DWORD>(sizeof(buffer));
+                if (!ReadFile(pipe, buffer, want, &got, nullptr)) break;
+                pending.append(buffer, got);
+                if (pending.size() > maxLine) break;
+
+                std::size_t end;
+                while ((end = pending.find('\n')) != std::string::npos) {
+                    std::lock_guard guard(lock);
+                    if (inbox.size() < 1000) inbox.push_back(pending.substr(0, end));
+                    pending.erase(0, end + 1);
+                }
+                continue;
+            }
+
+            std::vector<std::string> out;
+            {
+                std::lock_guard guard(lock);
+                out.swap(outbox);
+            }
+            for (auto& line : out) {
+                std::size_t sent = 0;
+                while (ok && sent < line.size()) {
+                    DWORD wrote = 0;
+                    ok = WriteFile(pipe, line.data() + sent, static_cast<DWORD>(line.size() - sent), &wrote, nullptr) &&
+                         wrote > 0;
+                    sent += wrote;
+                }
+                if (!ok) break;
+            }
+            Sleep(15);
+        }
+        CloseHandle(pipe);
+    }
+}
+
+void ChernoLink::send(std::string line) {
+    line.push_back('\n');
+    std::lock_guard guard(lock);
+    if (outbox.size() < 50) outbox.push_back(std::move(line));
+}
+
+void ChernoLink::openMenu(std::string const& moduleName) {
+    send(json { { "t", "open" }, { "m", moduleName } }.dump(-1, ' ', false, json::error_handler_t::replace));
+}
+
+std::string ChernoLink::buildState() {
+    auto mods = json::array();
+    Latite::getModuleManager().forEach([&](std::shared_ptr<Module> mod) {
+        if (!mod->isVisible()) return;
+
+        auto settings = json::array();
+        mod->settings->forEach([&](std::shared_ptr<Setting> set) {
+            if (!set->visible || set->name() == "enabled") return;
+            json s;
+            if (!describe(*set, s)) return;
+            s["k"] = set->name();
+            s["name"] = util::WStrToStr(set->getDisplayName());
+            s["desc"] = util::WStrToStr(set->desc());
+            s["show"] = set->shouldRender(*mod->settings);
+            settings.push_back(std::move(s));
+        });
+
+        mods.push_back({ { "m", mod->name() },
+                         { "name", util::WStrToStr(mod->getDisplayName()) },
+                         { "desc", util::WStrToStr(mod->desc()) },
+                         { "on", mod->isEnabled() },
+                         { "blocked", mod->isBlocked() },
+                         { "settings", std::move(settings) } });
+    });
+    return json { { "t", "state" }, { "game", Latite::get().gameVersion }, { "mods", std::move(mods) } }.dump(
+        -1, ' ', false, json::error_handler_t::replace);
+}
+
+void ChernoLink::handle(std::string const& line) {
+    const auto msg = json::parse(line, nullptr, false);
+    if (!msg.is_object()) return;
+    const auto type = msg.value("t", std::string());
+
+    if (type == "state") {
+        stateWanted = true;
+        return;
+    }
+    if (type == "edit") {
+        Latite::getScreenManager().showScreen<HUDEditor>();
+        return;
+    }
+    if (type != "set" && type != "enable") return;
+
+    auto mod = Latite::getModuleManager().find(msg.value("m", std::string()));
+    if (!mod || !msg.contains("v")) return;
+
+    bool changed = false;
+    if (type == "enable") {
+        if (msg["v"].is_boolean() && msg["v"].get<bool>() != mod->isEnabled()) {
+            mod->setEnabled(msg["v"].get<bool>());
+            changed = true;
+        }
+    } else {
+        const auto key = msg.value("s", std::string());
+        mod->settings->forEach([&](std::shared_ptr<Setting> set) {
+            if (!changed && set->visible && set->name() == key && key != "enabled") changed = apply(*set, msg["v"]);
+        });
+    }
+
+    stateWanted = true;
+    if (changed) saveAt = GetTickCount64() + 1500;
+}
+
+void ChernoLink::update() {
+    std::vector<std::string> lines;
+    {
+        std::lock_guard guard(lock);
+        lines.swap(inbox);
+    }
+    for (auto& line : lines) {
+        try {
+            handle(line);
+        } catch (std::exception const& e) {
+            Logger::Warn("Cherno menu message failed: {}", e.what());
+        }
+    }
+
+    const auto now = GetTickCount64();
+    if (stateWanted && now - lastState > 120) {
+        stateWanted = false;
+        lastState = now;
+        try {
+            send(buildState());
+        } catch (std::exception const& e) {
+            Logger::Warn("Cherno menu state failed: {}", e.what());
+        }
+    }
+    if (saveAt && now > saveAt) {
+        saveAt = 0;
+        Latite::getConfigManager().saveCurrentConfig();
+    }
+}
