@@ -213,6 +213,30 @@ void ChernoLink::openMenu(std::string const& moduleName) {
     send(json { { "t", "open" }, { "m", moduleName } }.dump(-1, ' ', false, json::error_handler_t::replace));
 }
 
+// Tells the launcher about a win. Only the win itself is sent, never what people write in chat.
+void ChernoLink::onChat(std::string const& message) {
+    std::string plain;
+    for (std::size_t i = 0; i < message.size(); i++) {
+        // skip color codes: a two-byte section sign and the letter after it
+        if (static_cast<unsigned char>(message[i]) == 0xC2 && i + 1 < message.size() &&
+            static_cast<unsigned char>(message[i + 1]) == 0xA7) {
+            i += 2;
+            continue;
+        }
+        plain.push_back(message[i]);
+    }
+    const auto a = plain.find_first_not_of(" \n\r\t");
+    if (a == std::string::npos) return;
+    plain = plain.substr(a, plain.find_last_not_of(" \n\r\t") - a + 1);
+
+    // The whole line has to match, so a player typing it does not count.
+    if (plain != "Congratulations, you won the game!") return;
+    const auto now = GetTickCount64();
+    if (lastWin && now - lastWin < 15000) return;
+    lastWin = now;
+    send(R"({"t":"win"})");
+}
+
 std::string ChernoLink::buildState() {
     auto mods = json::array();
     Latite::getModuleManager().forEach([&](std::shared_ptr<Module> mod) {

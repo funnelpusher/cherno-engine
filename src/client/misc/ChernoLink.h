@@ -15,6 +15,7 @@ public:
     void stop();
     void update();
     void openMenu(std::string const& moduleName = "");
+    void onChat(std::string const& message);
 
 private:
     void run();
@@ -30,4 +31,5 @@ private:
     std::vector<std::string> outbox;
     unsigned long long lastState = 0;
     unsigned long long saveAt = 0;
+    unsigned long long lastWin = 0;
 };

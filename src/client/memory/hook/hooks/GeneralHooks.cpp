@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "GeneralHooks.h"
 #include "client/feature/module/modules/cherno/ChernoModules.h"
+#include "client/misc/ChernoLink.h"
 #include "client/Latite.h"
 #include "client/misc/ClientMessageQueue.h"
 #include "client/feature/command/CommandManager.h"
@@ -362,6 +363,7 @@ SDK::GuiMessage& GenericHooks::hkAddMessage(void* obj, SDK::GuiMessage& msg) {
     // MessageContext
     std::string& str = msg.message;
 
+    ChernoLink::get().onChat(str);
     ChatMessageEvent ev { str };
     if (Eventing::get().dispatch(ev)) {
         return *(SDK::ClientInstance::get()->getGuiData()->messages.end() - 1);
