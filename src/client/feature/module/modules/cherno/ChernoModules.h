@@ -10,6 +10,7 @@
 
 namespace SDK {
     class CameraComponent;
+    class UIControl;
 }
 
 // Modules written for Cherno. They only read the local player's own state and never automate play.
