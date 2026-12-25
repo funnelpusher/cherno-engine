@@ -125,8 +125,9 @@ namespace {
 }
 
 ChernoLink& ChernoLink::get() {
-    static ChernoLink link;
-    return link;
+    // Never destroyed on purpose: Windows ends the pipe thread before static destructors run when the game closes.
+    static auto* link = new ChernoLink();
+    return *link;
 }
 
 void ChernoLink::start() {
