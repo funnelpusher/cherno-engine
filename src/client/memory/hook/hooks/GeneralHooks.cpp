@@ -332,6 +332,7 @@ void* GenericHooks::hkRenderGuiItemNew(void* obj, SDK::BaseActorRenderContext* b
 }
 
 float GenericHooks::hkGetTimeOfDay(SDK::Dimension* obj, int time, float a) {
+    DayCounter::worldTime = time;
     auto o = GetTimeOfDayHook->oFunc<decltype(&hkGetTimeOfDay)>()(obj, time, a);
     GetTimeEvent ev { o };
     Eventing::get().dispatch(ev);

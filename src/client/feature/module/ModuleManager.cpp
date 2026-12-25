@@ -131,6 +131,16 @@ ModuleManager::ModuleManager() {
     this->items.push_back(std::make_shared<DoubleClickPrevent>());
     this->items.push_back(std::make_shared<SwordBlock>());
     this->items.push_back(std::make_shared<ShulkerPreview>());
+    this->items.push_back(std::make_shared<SoupCounter>());
+    this->items.push_back(std::make_shared<PotionCounter>());
+    this->items.push_back(std::make_shared<HandItemCounter>());
+    this->items.push_back(std::make_shared<DayCounter>());
+    this->items.push_back(std::make_shared<MemoryUsage>());
+    this->items.push_back(std::make_shared<TNTTimer>());
+    this->items.push_back(std::make_shared<NullMovement>());
+    this->items.push_back(std::make_shared<CropProtector>());
+    this->items.push_back(std::make_shared<Nickname>());
+    this->items.push_back(std::make_shared<SkinStealer>());
 
     for (auto& mod : items) {
         mod->onInit();

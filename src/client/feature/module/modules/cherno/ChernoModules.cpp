@@ -4,6 +4,9 @@
 #include <algorithm>
 #include <cmath>
 
+#include <Psapi.h>
+
+#include "client/event/events/AfterMoveEvent.h"
 #include "client/event/events/ChatMessageEvent.h"
 #include "client/event/events/ClickEvent.h"
 #include "client/event/events/GetTimeEvent.h"
@@ -17,6 +20,11 @@
 #include "client/event/events/WeatherEvent.h"
 #include "mc/common/entity/component/ActorEquipmentComponent.h"
 #include "mc/common/network/packet/CommandRequestPacket.h"
+#include "mc/common/world/level/BlockSource.h"
+#include "mc/common/world/level/HitResult.h"
+#include "mc/common/world/level/Level.h"
+#include "mc/common/world/level/block/Block.h"
+#include "mc/common/world/level/block/BlockLegacy.h"
 
 namespace {
     using Clock = std::chrono::steady_clock;
@@ -894,4 +902,156 @@ std::wstringstream ShulkerPreview::text(bool, bool inEditor) {
     std::lock_guard guard(lock);
     out << (current.empty() && inEditor ? L"Shulker box" : current);
     return out;
+}
+
+SoupCounter::SoupCounter()
+    : IconCounter("SoupCounter", L"Soup Counter", L"Shows how many mushroom stews you have.", "mushroom_stew",
+                  "textures/items/mushroom_stew", L"soups") {}
+
+PotionCounter::PotionCounter()
+    : IconCounter("PotionCounter", L"Potion Counter", L"Shows how many splash potions you have.", "splash_potion",
+                  "textures/items/potion_bottle_splash_heal", L"potions") {}
+
+HandItemCounter::HandItemCounter()
+    : TextModule("HandItemCounter", L"Hand Item Counter", L"Counts all of the item you are holding.", HUD) {}
+
+std::wstringstream HandItemCounter::text(bool, bool inEditor) {
+    std::wstringstream out;
+    if (auto* item = itemOf(heldStack()))
+        out << countOf(item->id.getString());
+    else if (inEditor)
+        out << L"64";
+    return out;
+}
+
+DayCounter::DayCounter()
+    : TextModule("DayCounter", L"Day Counter", L"Shows which day your world is on.", HUD) {}
+
+std::wstringstream DayCounter::text(bool, bool) {
+    std::wstringstream out;
+    out << L"Day " << worldTime / 24000 + 1;
+    return out;
+}
+
+MemoryUsage::MemoryUsage()
+    : TextModule("MemoryUsage", L"Memory Usage", L"Shows how much memory your PC and Minecraft are using.", HUD) {
+    addSetting("showGame", L"Show Minecraft too", L"", showGame);
+}
+
+std::wstringstream MemoryUsage::text(bool, bool) {
+    if (Clock::now() - checked > std::chrono::seconds(1)) {
+        checked = Clock::now();
+        std::wstringstream s;
+        MEMORYSTATUSEX all {};
+        all.dwLength = sizeof(all);
+        if (GlobalMemoryStatusEx(&all)) s << L"RAM " << all.dwMemoryLoad << L"%";
+        PROCESS_MEMORY_COUNTERS game {};
+        if (std::get<BoolValue>(showGame) && K32GetProcessMemoryInfo(GetCurrentProcess(), &game, sizeof(game)))
+            s << L"  Game " << game.WorkingSetSize / 1048576 << L" MB";
+        current = s.str();
+    }
+    std::wstringstream out;
+    out << current;
+    return out;
+}
+
+TNTTimer::TNTTimer()
+    : TextModule("TNTTimer", L"TNT Timer", L"Counts down lit TNT near you. The time is an estimate from when you first "
+                                           L"see it.",
+                 HUD) {
+    addSliderSetting("fuse", L"Fuse length (seconds)", L"Servers can use a different fuse", fuse, FloatValue(1.f),
+                     FloatValue(10.f), FloatValue(0.1f));
+    listen<TickEvent>((EventListenerFunc)&TNTTimer::onTick);
+}
+
+void TNTTimer::onTick(Event&) {
+    constexpr uint32_t primedTnt = 65;
+    auto* client = SDK::ClientInstance::get();
+    auto* p = player();
+    auto* level = client && client->minecraft ? client->minecraft->getLevel() : nullptr;
+    std::vector<std::pair<float, float>> found;
+    std::map<uint64_t, Clock::time_point> still;
+    if (p && level) {
+        const auto now = Clock::now();
+        const auto me = p->getPos();
+        for (auto* actor : level->getRuntimeActorList()) {
+            if (!actor || actor->getEntityTypeID() != primedTnt) continue;
+            const auto id = actor->getRuntimeID();
+            const auto it = seen.find(id);
+            const auto since = it == seen.end() ? now : it->second;
+            still[id] = since;
+            const auto at = actor->getPos();
+            const float dx = at.x - me.x, dy = at.y - me.y, dz = at.z - me.z;
+            const float dist = std::sqrt(dx * dx + dy * dy + dz * dz);
+            const float left = std::get<FloatValue>(fuse).value - std::chrono::duration<float>(now - since).count();
+            if (dist < 48.f) found.emplace_back(dist, std::max(left, 0.f));
+        }
+    }
+    std::sort(found.begin(), found.end());
+    if (found.size() > 4) found.resize(4);
+    seen = std::move(still);
+    std::lock_guard guard(lock);
+    nearby = std::move(found);
+}
+
+std::wstringstream TNTTimer::text(bool, bool inEditor) {
+    std::wstringstream out;
+    out << std::fixed << std::setprecision(1);
+    std::lock_guard guard(lock);
+    if (nearby.empty() && inEditor) out << L"TNT 2.5s";
+    for (size_t i = 0; i < nearby.size(); i++)
+        out << (i ? L"\n" : L"") << L"TNT " << nearby[i].second << L"s  " << nearby[i].first << L"m";
+    return out;
+}
+
+NullMovement::NullMovement()
+    : Module("NullMovement", L"Null Movement",
+             L"When you hold two opposite movement keys, the one you pressed last wins. Some servers do not allow this.",
+             GAME) {
+    listen<AfterMoveEvent>((EventListenerFunc)&NullMovement::afterMove);
+}
+
+void NullMovement::afterMove(Event& evG) {
+    auto* handler = reinterpret_cast<AfterMoveEvent&>(evG).getMoveInputHandler();
+    if (!handler) return;
+    auto& in = handler->rawInputState;
+    const bool l = in.left, r = in.right, u = in.up, d = in.down;
+    if (l && !left) lastLeft = true;
+    if (r && !right) lastLeft = false;
+    if (u && !up) lastUp = true;
+    if (d && !down) lastUp = false;
+    left = l;
+    right = r;
+    up = u;
+    down = d;
+    if (l && r) (lastLeft ? in.right = false : in.left = false);
+    if (u && d) (lastUp ? in.down = false : in.up = false);
+}
+
+CropProtector::CropProtector()
+    : Module("CropProtector", L"Crop Protector",
+             L"Stops left click from breaking crops. Sneak when you want to break one.", GAME) {
+    listen<ClickEvent>((EventListenerFunc)&CropProtector::onClick, false, 50);
+}
+
+void CropProtector::onClick(Event& evG) {
+    auto& ev = reinterpret_cast<ClickEvent&>(evG);
+    if (ev.getMouseButton() != 1 || !ev.isDown()) return;
+    auto* client = SDK::ClientInstance::get();
+    auto* p = player();
+    if (!p || !client->minecraftGame->isCursorGrabbed() || p->getStatusFlag(flagSneaking)) return;
+    auto* level = client->minecraft ? client->minecraft->getLevel() : nullptr;
+    auto* hit = level ? level->getHitResult() : nullptr;
+    if (!hit || hit->hitType != SDK::HitType::BLOCK || !client->getRegion()) return;
+    auto* block = client->getRegion()->getBlock(hit->hitBlock);
+    auto* type = block ? block->getBlockType() : nullptr;
+    if (!type) return;
+    const std::string name = type->name.getString();
+    for (auto* crop : { "wheat", "carrots", "potatoes", "beetroot", "melon_stem", "pumpkin_stem", "nether_wart",
+                        "torchflower_crop", "pitcher_crop", "cocoa", "sweet_berry_bush" }) {
+        if (name == crop || name == std::string("minecraft:") + crop) {
+            ev.setCancelled(true);
+            return;
+        }
+    }
 }

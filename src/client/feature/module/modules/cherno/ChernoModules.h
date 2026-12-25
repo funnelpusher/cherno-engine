@@ -277,3 +277,76 @@ private:
     int lastSlot = -1;
     int ticks = 0;
 };
+
+class SoupCounter : public IconCounter {
+public:
+    SoupCounter();
+};
+
+class PotionCounter : public IconCounter {
+public:
+    PotionCounter();
+};
+
+class HandItemCounter : public TextModule {
+public:
+    HandItemCounter();
+
+protected:
+    std::wstringstream text(bool isDefault, bool inEditor) override;
+};
+
+class DayCounter : public TextModule {
+public:
+    DayCounter();
+    inline static std::atomic_int worldTime = 0;
+
+protected:
+    std::wstringstream text(bool isDefault, bool inEditor) override;
+};
+
+class MemoryUsage : public TextModule {
+public:
+    MemoryUsage();
+
+protected:
+    std::wstringstream text(bool isDefault, bool inEditor) override;
+
+private:
+    ValueType showGame = BoolValue(true);
+    std::wstring current;
+    std::chrono::steady_clock::time_point checked {};
+};
+
+class TNTTimer : public TextModule {
+public:
+    TNTTimer();
+
+protected:
+    std::wstringstream text(bool isDefault, bool inEditor) override;
+
+private:
+    void onTick(Event& ev);
+    ValueType fuse = FloatValue(4.f);
+    std::mutex lock;
+    std::map<uint64_t, std::chrono::steady_clock::time_point> seen;
+    std::vector<std::pair<float, float>> nearby; // distance, seconds left
+};
+
+class NullMovement : public Module {
+public:
+    NullMovement();
+
+private:
+    void afterMove(Event& ev);
+    bool left = false, right = false, up = false, down = false;
+    bool lastLeft = false, lastUp = false;
+};
+
+class CropProtector : public Module {
+public:
+    CropProtector();
+
+private:
+    void onClick(Event& ev);
+};
