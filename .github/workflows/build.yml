@@ -4,7 +4,7 @@ on:
     branches: ["master"]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   build:
     runs-on: windows-latest
@@ -29,3 +29,13 @@ jobs:
             ChernoEngine.dll
             LICENSE
           if-no-files-found: error
+      - name: Publish for the Cherno launcher
+        if: github.ref == 'refs/heads/master'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view engine 2>$null
+          if ($LASTEXITCODE) { gh release create engine --prerelease --title "Cherno Engine (test build)" --notes "Automatic test build for Minecraft Bedrock 1.26.7x. Based on Latite Client, GPLv3. Source code is in this repository." }
+          gh release upload engine ChernoEngine.dll LICENSE --clobber
+          exit $LASTEXITCODE
